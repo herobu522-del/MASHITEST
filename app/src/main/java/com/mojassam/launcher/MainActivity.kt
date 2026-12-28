@@ -1215,14 +1215,18 @@ fun CarLauncherScreen() {
                 VipPaywallDialog(
                     isEnglish = isEnglish,
                     status = vipStatus,
-                    onActivateCode = { rawCode ->
-                        val res = VipManager.activateCode(prefs, rawCode)
-                        if (res.first) {
-                            vipStatusTick++
-                            showVipDialog = false
-                            Toast.makeText(context, res.second, Toast.LENGTH_LONG).show()
+                    onActivateCode = { rawCode, done ->
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                            val res = VipManager.activateCodeOnline(context, prefs, rawCode)
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                if (res.first) {
+                                    vipStatusTick++
+                                    showVipDialog = false
+                                    Toast.makeText(context, res.second, Toast.LENGTH_LONG).show()
+                                }
+                                done(res.first, res.second)
+                            }
                         }
-                        res
                     },
                     onDismiss = { showVipDialog = false }
                 )
@@ -5584,28 +5588,67 @@ object VipManager {
         }
     }
 
-    fun activateCode(prefs: SharedPreferences, rawInput: String): Pair<Boolean, String> {
+    private const val API_BASE_URL = "https://fragrant-sound-d0ca.omarhero446.workers.dev"
+
+    fun getDeviceId(context: Context): String {
+        return try {
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+                ?: "unknown-device"
+        } catch (_: Exception) {
+            "unknown-device"
+        }
+    }
+
+    fun activateCodeOnline(
+        context: Context,
+        prefs: SharedPreferences,
+        rawInput: String
+    ): Pair<Boolean, String> {
         val code = rawInput.trim().uppercase()
         if (code.isEmpty()) return false to "اكتب كود التفعيل أولاً"
 
-        val now = System.currentTimeMillis()
-        val (planKey, durationMs, planMsg) = when {
-            code == "TEST-LIFE" || code.matches(Regex("^MASHI-[A-Z0-9]{4}-[A-Z0-9]{4}-LIFE$")) ->
-                Triple("lifetime", Long.MAX_VALUE, "تم تفعيل مشي VIP مدى الحياة!")
-            code == "TEST-YEAR" || code.matches(Regex("^MASHI-[A-Z0-9]{4}-[A-Z0-9]{4}-Y365$")) ->
-                Triple("yearly", 365L * 24L * 60L * 60L * 1000L, "تم تفعيل مشي VIP لمدة سنة كاملة!")
-            code == "TEST-MONTH" || code.matches(Regex("^MASHI-[A-Z0-9]{4}-[A-Z0-9]{4}-(VIP|M30)$")) ->
-                Triple("monthly", 30L * 24L * 60L * 60L * 1000L, "تم تفعيل مشي VIP لمدة 30 يوم!")
-            else -> return false to "كود غير صحيح! الصيغة الصحيحة: MASHI-XXXX-XXXX-VIP"
-        }
+        return try {
+            val deviceId = getDeviceId(context)
+            val url = URL("$API_BASE_URL/api/activate")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+            val payload = JSONObject().apply {
+                put("code", code)
+                put("deviceId", deviceId)
+            }.toString()
+            conn.outputStream.use { os -> os.write(payload.toByteArray(Charsets.UTF_8)) }
 
-        val expiresAt = if (durationMs == Long.MAX_VALUE) Long.MAX_VALUE else now + durationMs
-        prefs.edit()
-            .putString(KEY_VIP_CODE, code)
-            .putString(KEY_VIP_PLAN, planKey)
-            .putLong(KEY_VIP_EXPIRES, expiresAt)
-            .apply()
-        return true to planMsg
+            val status = conn.responseCode
+            val bodyStream = if (status in 200..299) conn.inputStream else conn.errorStream
+            val respText = bodyStream?.bufferedReader()?.use { it.readText() } ?: "{}"
+            val json = JSONObject(respText)
+
+            if (status in 200..299 && json.optBoolean("ok", false)) {
+                val planKey = json.optString("plan", "monthly")
+                val days = json.optInt("days", 30)
+                val now = System.currentTimeMillis()
+                val expiresAt = if (planKey == "lifetime" || days >= 30000) {
+                    Long.MAX_VALUE
+                } else {
+                    now + days.toLong() * 24L * 60L * 60L * 1000L
+                }
+                prefs.edit()
+                    .putString(KEY_VIP_CODE, code)
+                    .putString(KEY_VIP_PLAN, planKey)
+                    .putLong(KEY_VIP_EXPIRES, expiresAt)
+                    .apply()
+                true to (json.optString("message").ifBlank { "تم تفعيل مشي VIP بنجاح!" })
+            } else {
+                false to (json.optString("error").ifBlank { "كود التفعيل غير صحيح" })
+            }
+        } catch (_: Exception) {
+            false to "تأكد من اتصال الإنترنت على الشاشة وحاول مرة أخرى"
+        }
     }
 }
 
@@ -5613,11 +5656,12 @@ object VipManager {
 fun VipPaywallDialog(
     isEnglish: Boolean,
     status: VipStatus,
-    onActivateCode: (String) -> Pair<Boolean, String>,
+    onActivateCode: (String, (Boolean, String) -> Unit) -> Unit,
     onDismiss: () -> Unit
 ) {
     var codeInput by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var isLoading by remember { mutableStateOf(false) }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -5670,9 +5714,16 @@ fun VipPaywallDialog(
                 }
                 Button(
                     onClick = {
-                        val (ok, msg) = onActivateCode(codeInput)
-                        if (!ok) errorMsg = msg
+                        if (!isLoading) {
+                            isLoading = true
+                            errorMsg = null
+                            onActivateCode(codeInput) { ok, msg ->
+                                isLoading = false
+                                if (!ok) errorMsg = msg
+                            }
+                        }
                     },
+                    enabled = !isLoading,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFF00D4B4),
                         contentColor = Color(0xFF04101A)
@@ -5681,7 +5732,8 @@ fun VipPaywallDialog(
                     modifier = Modifier.fillMaxWidth().height(46.dp)
                 ) {
                     Text(
-                        if (isEnglish) "Activate VIP" else "تفعيل الكود الآن",
+                        if (isLoading) (if (isEnglish) "Verifying..." else "جاري التحقق من الكود...")
+                        else (if (isEnglish) "Activate VIP" else "تفعيل الكود الآن"),
                         fontWeight = FontWeight.Black,
                         fontSize = 15.sp
                     )
