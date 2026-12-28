@@ -5494,10 +5494,10 @@ data class VipStatus(
 }
 
 object VipManager {
-    // ⏱️ مهلة التجربة المجانية للاختبار: ساعة واحدة (1 hour)
+    // ⏱️ مهلة التجربة المجانية: 7 أيام (7 days)
     // لتغييرها إلى 7 أيام بعد التجربة: استبدل السطر التالي بـ:
     // const val TRIAL_DURATION_MS = 7L * 24L * 60L * 60L * 1000L
-    const val TRIAL_DURATION_MS = 1L * 60L * 60L * 1000L
+    const val TRIAL_DURATION_MS = 7L * 24L * 60L * 60L * 1000L
 
     private const val KEY_FIRST_LAUNCH = "vip_first_launch_ms"
     private const val KEY_VIP_CODE = "vip_active_code"
@@ -5555,12 +5555,18 @@ object VipManager {
         val trialLeft = trialEnd - now
         return if (trialLeft > 0L) {
             val mins = (trialLeft / 60_000L).coerceAtLeast(1L)
-            val txt = if (mins >= 60L) {
-                val hrs = mins / 60L
-                val remM = mins % 60L
-                "متبقي $hrs ساعة و $remM دقيقة من التجربة المجانية"
-            } else {
-                "متبقي $mins دقيقة من التجربة المجانية"
+            val txt = when {
+                mins >= 1440L -> {
+                    val days = mins / 1440L
+                    val remH = (mins % 1440L) / 60L
+                    "متبقي $days يوم و $remH ساعة من التجربة المجانية"
+                }
+                mins >= 60L -> {
+                    val hrs = mins / 60L
+                    val remM = mins % 60L
+                    "متبقي $hrs ساعة و $remM دقيقة من التجربة المجانية"
+                }
+                else -> "متبقي $mins دقيقة من التجربة المجانية"
             }
             VipStatus(
                 isVip = false,
