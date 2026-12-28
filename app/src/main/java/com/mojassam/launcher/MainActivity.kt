@@ -524,8 +524,10 @@ fun CarLauncherScreen() {
         if (!vipUnlocked && (skin != LauncherSkin.COLOR_SPLIT || wallpaperMode == WallpaperMode.MAP)) {
             skin = LauncherSkin.COLOR_SPLIT
             wallpaperMode = WallpaperMode.SKIN_BG
-            prefs.edit().putString("launcher_skin", LauncherSkin.COLOR_SPLIT.name).apply()
-            persist()
+            prefs.edit()
+                .putString("launcher_skin", LauncherSkin.COLOR_SPLIT.name)
+                .putString("wallpaper_mode", WallpaperMode.SKIN_BG.name)
+                .apply()
         }
     }
     var showRadioDialog by remember { mutableStateOf(false) }
