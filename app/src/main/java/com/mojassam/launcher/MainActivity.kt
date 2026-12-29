@@ -147,9 +147,8 @@ enum class LauncherSkin(
     MOJASSAM_3D("ماشي 3D", "خريطة مجسمة + أيقونات زجاجية", Color(0xFF2563EB), Color(0xFFE2E8F0), Color(0xFFCBD5E1), false, true),
     COLOR_SPLIT("سبليت ألوان", "كروت عمودية عريضة وسهلة اللمس", Color(0xFFEC4899), Color(0xFF0A0F2E), Color(0xFF1E1B4B), true, false),
     HMI_NIGHT("شاشة ليلية", "عداد دائري + خريطة ليلية هادية", Color(0xFF10B981), Color(0xFF090E1A), Color(0xFF111827), true, false),
-    PRO_DARK("مودرن داكن", "تصميم فخم وبسيط بعمودين", Color(0xFF3B82F6), Color(0xFF10141E), Color(0xFF1C2230), true, false),
     LAKE_BRIDGE("بحيرة الجسر", "بحيرة وجسر متزامنة مع الجو والوقت", Color(0xFF00D4B4), Color(0xFF1F2D3D), Color(0xFF0B1424), true, false),
-    DESERT_DUNES("الصحراء والمغامرة", "كثبان واقعية برمال متحركة وبوصلة", Color(0xFFF5C280), Color(0xFF8C532D), Color(0xFF1E1612), true, false),
+    DESERT_DUNES("الصحراء والمغامرة", "كثبان واقعية وبوصلة وساعة شفافة", Color(0xFFF5C280), Color(0xFF8C532D), Color(0xFF1E1612), true, false),
     LIGHT_STUDIO("الأبيض الفخم", "استوديو فاتح وكروت شاملة لكل السيارات", Color(0xFF111827), Color(0xFFF5F6F8), Color(0xFFE5E7EB), false, false),
     SMART_MAP("الخريطة الذكية", "خريطة 3D ليلية + مساعد صوتي دائري", Color(0xFF38BDF8), Color(0xFF0A101D), Color(0xFF060911), true, true),
     DARK_STUDIO("الاستوديو الداكن", "عرض جانبي باللون الأحمر والأبيض", Color(0xFFEF4444), Color(0xFF101113), Color(0xFF17181B), true, false)
@@ -851,34 +850,9 @@ fun CarLauncherScreen() {
                     speakArabic("بدأ التوجيه. $first")
                 }
             } else {
-                val brouterRoute = withContext(Dispatchers.IO) {
-                    computeBRouterOfflineRoute(context, currentLocation, dest, label)
-                }
-                val roadRoute = brouterRoute ?: offlineRoadGraph?.let { graph ->
-                    withContext(Dispatchers.Default) {
-                        computeOfflineRoadRoute(graph, currentLocation, dest, label)
-                    }
-                }
-                val chosenRoute = roadRoute ?: buildOfflineDirectRoute(currentLocation, dest, label)
-                activeRoute = chosenRoute
-                currentStepIndex = 0
-                lastSpokenKey = ""
-                selectedPin = null
-                wallpaperMode = WallpaperMode.MAP
-                followCar = true
                 if (!isReroute) {
-                    val first = chosenRoute.steps.firstOrNull()?.instruction ?: "توجّه نحو وجهتك"
-                    if (brouterRoute != null) {
-                        speakArabic("بدأ التوجيه أوفلاين بمحرك بي راوتر. $first")
-                        Toast.makeText(context, "مسار أوفلاين حقيقي (BRouter)", Toast.LENGTH_SHORT).show()
-                    } else if (roadRoute != null) {
-                        speakArabic("بدأ التوجيه أوفلاين على الطريق. $first")
-                        Toast.makeText(context, "تم رسم مسار أوفلاين على الشوارع", Toast.LENGTH_SHORT).show()
-                    } else {
-                        speakArabic("لا يوجد إنترنت، تم رسم مسار مباشر أوفلاين. $first")
-                        val reason = if (lastBRouterError.isNotBlank()) " ($lastBRouterError)" else ""
-                        Toast.makeText(context, "أوفلاين مباشر$reason", Toast.LENGTH_LONG).show()
-                    }
+                    speakArabic("تعذر حساب المسار أونلاين، تأكد من اتصال الإنترنت وحاول مرة أخرى")
+                    Toast.makeText(context, "تعذر حساب المسار أونلاين — تأكد من الإنترنت وحاول تاني", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -1163,7 +1137,7 @@ fun CarLauncherScreen() {
                     onPrev = { sendMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_PREVIOUS) },
                     onPlayPause = { sendMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) },
                     onNext = { sendMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_NEXT) },
-                    onOpenSystemBt = { safeLaunch(context, Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+                    onOpenSystemBt = { launchCarBluetooth(context) },
                     onDismiss = { showBluetoothDialog = false }
                 )
             }
@@ -1306,7 +1280,7 @@ fun CarLauncherScreen() {
             onOpenApps = { if (vipUnlocked) showAppsDrawer = true else showVipDialog = true },
             onOpenRecent = { if (vipUnlocked) showRecentDialog = true else showVipDialog = true },
             onOpenBluetooth = { if (vipUnlocked) showBluetoothDialog = true else showVipDialog = true },
-            onOpenRadio = { if (vipUnlocked) showRadioDialog = true else showVipDialog = true },
+            onOpenRadio = { if (vipUnlocked) { if (!launchCarFmRadio(context)) showRadioDialog = true } else showVipDialog = true },
             selectedCar = selectedCarModel,
             onOpenCarLibrary = { if (vipUnlocked) showCarLibrary = true else showVipDialog = true },
             onOpenColorWheel = { if (vipUnlocked) showColorWheelDialog = true else showVipDialog = true },
@@ -1322,7 +1296,6 @@ fun CarLauncherScreen() {
             LauncherSkin.CARPLAY -> CarPlayThemeScreen(commonProps)
             LauncherSkin.COLOR_SPLIT -> ColorSplitThemeScreen(commonProps)
             LauncherSkin.HMI_NIGHT -> HmiNightThemeScreen(commonProps)
-            LauncherSkin.PRO_DARK -> ProDarkThemeScreen(commonProps)
             LauncherSkin.LAKE_BRIDGE -> LivingSceneThemeScreen(commonProps, isDesert = false)
             LauncherSkin.DESERT_DUNES -> LivingSceneThemeScreen(commonProps, isDesert = true)
             LauncherSkin.LIGHT_STUDIO -> LightStudioThemeScreen(commonProps)
@@ -2129,7 +2102,7 @@ fun CarLauncherScreen() {
                 onPrev = { sendMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_PREVIOUS) },
                 onPlayPause = { sendMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) },
                 onNext = { sendMediaKey(audioManager, KeyEvent.KEYCODE_MEDIA_NEXT) },
-                onOpenSystemBt = { safeLaunch(context, Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+                onOpenSystemBt = { launchCarBluetooth(context) },
                 onDismiss = { showBluetoothDialog = false }
             )
         }
@@ -2381,18 +2354,9 @@ fun Real3DMapView(
 
     LaunchedEffect(styleUrl, mapRef, isNight) {
         val map = mapRef ?: return@LaunchedEffect
-        val online = isNetworkAvailable(context)
-        val styleBuilder = if (!online && bundledMbtilesPath != null) {
-            Style.Builder().fromJson(buildOfflineVectorStyleJson(bundledMbtilesPath, isNight, hasBundledFonts))
-        } else {
-            Style.Builder().fromUri(styleUrl)
-        }
+        val styleBuilder = Style.Builder().fromUri(styleUrl)
         map.setStyle(styleBuilder) { style ->
-            if (online) {
-                add3DBuildingsLayer(style, isNight)
-            } else {
-                addOffline3DBuildingsLayer(style, isNight)
-            }
+            add3DBuildingsLayer(style, isNight)
             setupDynamicLayers(style, carArrowBmp, redPinBmp, carLocation, carBearing, selectedPin, activeRouteGeoJson)
             loadedStyle = style
         }
@@ -2541,22 +2505,32 @@ private fun setupDynamicLayers(
 
 private fun add3DBuildingsLayer(style: Style, isNight: Boolean) {
     try {
-        if (style.getSource("openfreemap_3d") == null) {
-            style.addSource(VectorSource("openfreemap_3d", "https://tiles.openfreemap.org/planet"))
+        val sourceId = when {
+            style.getSource("openmaptiles") != null -> "openmaptiles"
+            style.getSource("openfreemap_3d") != null -> "openfreemap_3d"
+            else -> {
+                style.addSource(VectorSource("openfreemap_3d", "https://tiles.openfreemap.org/planet"))
+                "openfreemap_3d"
+            }
         }
         if (style.getLayer("mojassam-3d-buildings") != null) return
 
-        val layer = FillExtrusionLayer("mojassam-3d-buildings", "openfreemap_3d").apply {
+        val layer = FillExtrusionLayer("mojassam-3d-buildings", sourceId).apply {
             sourceLayer = "building"
-            minZoom = 13.5f
+            minZoom = 12.5f
             setProperties(
                 fillExtrusionColor(if (isNight) AndroidColor.parseColor("#334155") else AndroidColor.parseColor("#CBD5E1")),
                 fillExtrusionHeight(get("render_height")),
                 fillExtrusionBase(get("render_min_height")),
-                fillExtrusionOpacity(0.92f)
+                fillExtrusionOpacity(0.9f)
             )
         }
-        style.addLayer(layer)
+        val firstSymbolId = style.layers.firstOrNull { it is SymbolLayer }?.id
+        if (firstSymbolId != null) {
+            style.addLayerBelow(layer, firstSymbolId)
+        } else {
+            style.addLayer(layer)
+        }
     } catch (_: Exception) {}
 }
 
@@ -3471,8 +3445,8 @@ private suspend fun fetchWeatherText(lat: Double, lng: Double): String? = withCo
 
 private suspend fun fetchOsrmRoute(start: LatLng, end: LatLng, targetName: String): RouteInfo? = withContext(Dispatchers.IO) {
     val mirrors = listOf(
-        "https://routing.openstreetmap.de/routed-car/route/v1/driving/",
-        "https://router.project-osrm.org/route/v1/driving/"
+        "https://router.project-osrm.org/route/v1/driving/",
+        "https://routing.openstreetmap.de/routed-car/route/v1/driving/"
     )
     for (baseUrl in mirrors) {
         try {
@@ -3481,10 +3455,10 @@ private suspend fun fetchOsrmRoute(start: LatLng, end: LatLng, targetName: Strin
                 "?overview=full&geometries=geojson&steps=true"
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "MojassamLauncher/2.2 (Android Car Launcher)")
+                setRequestProperty("User-Agent", "MashiLauncher/6.5 (Android Car Launcher)")
                 setRequestProperty("Accept", "application/json")
-                connectTimeout = 10_000
-                readTimeout = 10_000
+                connectTimeout = 15_000
+                readTimeout = 15_000
             }
             if (conn.responseCode != 200) continue
             val body = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
@@ -4299,20 +4273,66 @@ private val egyptRadioStations = listOf(
     RadioStation("راديو هيتس", "88.2", "https://radiohits882.radioca.st/stream")
 )
 
-private fun launchCarFmRadio(context: Context) {
+private fun launchCarFmRadio(context: Context): Boolean {
     val fmPackages = listOf(
+        "com.syu.radio",
+        "com.xyauto.radio",
+        "com.fyt.radio",
+        "com.ts.MainUI",
+        "com.microntek.radio",
+        "com.szchoiceway.radio",
+        "com.qf.fmradio",
+        "com.jancar.radio",
         "com.android.fmradio",
         "com.caf.fmradio",
         "com.mediatek.fmradio",
         "com.sec.android.app.fm",
-        "com.xyauto.radio",
-        "com.ts.MainUI",
-        "com.syu.radio",
-        "com.fyt.radio",
-        "com.microntek.radio"
+        "com.google.android.radio",
+        "com.huawei.android.FMRadio"
     )
+    val pm = context.packageManager
     for (pkg in fmPackages) {
-        val intent = context.packageManager.getLaunchIntentForPackage(pkg)
+        val intent = pm.getLaunchIntentForPackage(pkg)
+        if (intent != null) {
+            try {
+                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return true
+            } catch (_: Exception) {}
+        }
+    }
+    try {
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = pm.queryIntentActivities(launcherIntent, 0)
+        val match = apps.firstOrNull { ri ->
+            val pkg = ri.activityInfo.packageName.lowercase(Locale.ROOT)
+            val label = ri.loadLabel(pm).toString().lowercase(Locale.ROOT)
+            (pkg.contains("radio") || pkg.contains("fmradio") || label == "radio" || label == "fm" || label.contains("راديو")) &&
+                pkg != context.packageName.lowercase(Locale.ROOT)
+        }
+        if (match != null) {
+            val intent = pm.getLaunchIntentForPackage(match.activityInfo.packageName)
+            if (intent != null) {
+                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return true
+            }
+        }
+    } catch (_: Exception) {}
+    Toast.makeText(context, "لم يتم العثور على تطبيق راديو FM بالشاشة", Toast.LENGTH_SHORT).show()
+    return false
+}
+
+private fun launchCarBluetooth(context: Context) {
+    val btPackages = listOf(
+        "com.syu.bt",
+        "com.xyauto.bt",
+        "com.fyt.bt",
+        "com.ts.bt",
+        "com.microntek.bt",
+        "com.szchoiceway.bt"
+    )
+    val pm = context.packageManager
+    for (pkg in btPackages) {
+        val intent = pm.getLaunchIntentForPackage(pkg)
         if (intent != null) {
             try {
                 context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -4320,7 +4340,7 @@ private fun launchCarFmRadio(context: Context) {
             } catch (_: Exception) {}
         }
     }
-    Toast.makeText(context, "استخدم محطات الراديو المباشر بالأسفل أو شغّل تطبيق FM بالشاشة", Toast.LENGTH_SHORT).show()
+    safeLaunch(context, Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
 }
 
 @Composable
@@ -4772,12 +4792,12 @@ private fun CarPlayThemeScreen(p: MashiThemeProps) {
                 // LEFT VERTICAL CARPLAY SIDEBAR DOCK
                 Column(
                     modifier = Modifier
-                        .width(90.dp)
+                        .width(118.dp)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(26.dp))
                         .background(Color(0xBB090E1E))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp))
-                        .padding(vertical = 14.dp, horizontal = 4.dp),
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp))
+                        .padding(vertical = 16.dp, horizontal = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -4827,8 +4847,8 @@ private fun CarPlayThemeScreen(p: MashiThemeProps) {
                         CarPlaySideIcon(R.drawable.cp_ic_maps, p.iconTheme, p.customHue, p.onExpandMap)
                     }
 
-                    IconButton(onClick = p.onOpenApps, modifier = Modifier.size(44.dp)) {
-                        Icon(Icons.Default.GridView, null, tint = Color.White, modifier = Modifier.size(30.dp))
+                    IconButton(onClick = p.onOpenApps, modifier = Modifier.size(58.dp)) {
+                        Icon(Icons.Default.GridView, null, tint = Color.White, modifier = Modifier.size(40.dp))
                     }
                 }
 
@@ -5016,7 +5036,7 @@ private fun CarPlayBigIcon(
     customHue: Float,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(24.dp)
     val customAccent = Color.hsv(customHue, 0.72f, 0.96f)
     val borderColor = when (theme) {
         IconTheme.GLASS -> Color.White.copy(alpha = 0.78f)
@@ -5031,8 +5051,8 @@ private fun CarPlayBigIcon(
     ) {
         Box(
             modifier = Modifier
-                .size(76.dp)
-                .shadow(10.dp, shape)
+                .size(104.dp)
+                .shadow(12.dp, shape)
                 .clip(shape)
                 .border(if (theme == IconTheme.NEON) 2.dp else 1.dp, borderColor, shape),
             contentAlignment = Alignment.Center
@@ -5056,7 +5076,7 @@ private fun CarPlayBigIcon(
         Text(
             text = label,
             color = Color.White,
-            fontSize = 13.sp,
+            fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
@@ -5070,11 +5090,11 @@ private fun CarPlaySideIcon(
     customHue: Float,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(15.dp)
+    val shape = RoundedCornerShape(18.dp)
     val customAccent = Color.hsv(customHue, 0.72f, 0.96f)
     Box(
         modifier = Modifier
-            .size(54.dp)
+            .size(72.dp)
             .shadow(6.dp, shape)
             .clip(shape)
             .border(1.dp, Color.White.copy(alpha = 0.34f), shape)
@@ -6033,14 +6053,8 @@ fun LivingSceneThemeScreen(props: MashiThemeProps, isDesert: Boolean) {
     Box(modifier = Modifier.fillMaxSize()) {
         Image(painter = painterResource(bgRes), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         Box(modifier = Modifier.fillMaxSize().background(Color(0xFF040A14).copy(alpha = nightDim)))
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            if (isDesert) {
-                for (i in 0 until 26) {
-                    val x = ((drift + i * 0.043f) % 1f) * size.width
-                    val y = size.height * (0.35f + (i % 7) * 0.09f)
-                    drawCircle(Color(0xFFFDE6B0).copy(alpha = 0.26f), radius = 2.5f + (i % 3), center = Offset(x, y))
-                }
-            } else {
+        if (!isDesert) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
                 for (i in 0 until 10) {
                     val y = size.height * (0.62f + i * 0.035f)
                     val x = ((drift * 0.8f + i * 0.13f) % 1f) * size.width
