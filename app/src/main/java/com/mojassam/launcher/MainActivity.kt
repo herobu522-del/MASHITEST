@@ -2,6 +2,7 @@ package com.mojassam.launcher
 
 import android.Manifest
 import android.animation.ValueAnimator
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -46,6 +47,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import org.maplibre.android.style.expressions.Expression.literal
 import androidx.compose.ui.res.painterResource
@@ -135,7 +137,7 @@ import java.util.*
 import kotlin.math.*
 
 enum class LauncherSkin(
-    val label: String,
+    val title: String,
     val subtitle: String,
     val accent: Color,
     val bgTop: Color,
@@ -144,14 +146,10 @@ enum class LauncherSkin(
     val usesMapByDefault: Boolean
 ) {
     CARPLAY("كار بلاي", "شبيه Apple CarPlay مع خريطة وموسيقى", Color(0xFF0A84FF), Color(0xFF0C1433), Color(0xFF1E1B4B), true, false),
-    MOJASSAM_3D("ماشي 3D", "خريطة مجسمة + أيقونات زجاجية", Color(0xFF2563EB), Color(0xFFE2E8F0), Color(0xFFCBD5E1), false, true),
+    MOJASSAM_3D("ماشي 3D", "خريطة مجسمة 3D + أيقونات زجاجية", Color(0xFF2563EB), Color(0xFFE2E8F0), Color(0xFFCBD5E1), false, true),
     COLOR_SPLIT("سبليت ألوان", "كروت عمودية عريضة وسهلة اللمس", Color(0xFFEC4899), Color(0xFF0A0F2E), Color(0xFF1E1B4B), true, false),
-    HMI_NIGHT("شاشة ليلية", "عداد دائري + خريطة ليلية هادية", Color(0xFF10B981), Color(0xFF090E1A), Color(0xFF111827), true, false),
-    LAKE_BRIDGE("بحيرة الجسر", "بحيرة وجسر متزامنة مع الجو والوقت", Color(0xFF00D4B4), Color(0xFF1F2D3D), Color(0xFF0B1424), true, false),
-    DESERT_DUNES("الصحراء والمغامرة", "كثبان واقعية وبوصلة وساعة شفافة", Color(0xFFF5C280), Color(0xFF8C532D), Color(0xFF1E1612), true, false),
-    LIGHT_STUDIO("الأبيض الفخم", "استوديو فاتح وكروت شاملة لكل السيارات", Color(0xFF111827), Color(0xFFF5F6F8), Color(0xFFE5E7EB), false, false),
-    SMART_MAP("الخريطة الذكية", "خريطة 3D ليلية + مساعد صوتي دائري", Color(0xFF38BDF8), Color(0xFF0A101D), Color(0xFF060911), true, true),
-    DARK_STUDIO("الاستوديو الداكن", "عرض جانبي باللون الأحمر والأبيض", Color(0xFFEF4444), Color(0xFF101113), Color(0xFF17181B), true, false)
+    NEON_CARDS("كروت نيون 3D", "خريطة، سرعة 3D، راديو وتطبيقات", Color(0xFF22D3EE), Color(0xFF0B141D), Color(0xFF122636), true, false),
+    APEX_3D("أبيكس 3D سبورت", "كوكبيت رياضي 3D بسيارة خارقة", Color(0xFFF97316), Color(0xFF0B0F17), Color(0xFF161D2A), true, false)
 }
 
 enum class IconTheme(val label: String) {
@@ -1295,12 +1293,8 @@ fun CarLauncherScreen() {
         when (skin) {
             LauncherSkin.CARPLAY -> CarPlayThemeScreen(commonProps)
             LauncherSkin.COLOR_SPLIT -> ColorSplitThemeScreen(commonProps)
-            LauncherSkin.HMI_NIGHT -> HmiNightThemeScreen(commonProps)
-            LauncherSkin.LAKE_BRIDGE -> LivingSceneThemeScreen(commonProps, isDesert = false)
-            LauncherSkin.DESERT_DUNES -> LivingSceneThemeScreen(commonProps, isDesert = true)
-            LauncherSkin.LIGHT_STUDIO -> LightStudioThemeScreen(commonProps)
-            LauncherSkin.SMART_MAP -> SmartMapThemeScreen(commonProps)
-            LauncherSkin.DARK_STUDIO -> DarkStudioSideThemeScreen(commonProps)
+            LauncherSkin.NEON_CARDS -> NeonCards3DThemeScreen(commonProps)
+            LauncherSkin.APEX_3D -> Apex3DSportThemeScreen(commonProps)
             else -> CarPlayThemeScreen(commonProps)
         }
         showThemeCommonDialogs()
@@ -2513,21 +2507,27 @@ private fun add3DBuildingsLayer(style: Style, isNight: Boolean) {
                 "openfreemap_3d"
             }
         }
-        if (style.getLayer("mojassam-3d-buildings") != null) return
+        style.removeLayer("mojassam-3d-buildings")
 
         val layer = FillExtrusionLayer("mojassam-3d-buildings", sourceId).apply {
             sourceLayer = "building"
             minZoom = 12.5f
             setProperties(
-                fillExtrusionColor(if (isNight) AndroidColor.parseColor("#334155") else AndroidColor.parseColor("#CBD5E1")),
-                fillExtrusionHeight(get("render_height")),
-                fillExtrusionBase(get("render_min_height")),
-                fillExtrusionOpacity(0.9f)
+                fillExtrusionColor(if (isNight) AndroidColor.parseColor("#475569") else AndroidColor.parseColor("#CBD5E1")),
+                fillExtrusionHeight(org.maplibre.android.style.expressions.Expression.coalesce(get("render_height"), literal(16.0))),
+                fillExtrusionBase(literal(0.0)),
+                fillExtrusionOpacity(0.94f)
             )
         }
-        val firstSymbolId = style.layers.firstOrNull { it is SymbolLayer }?.id
-        if (firstSymbolId != null) {
-            style.addLayerBelow(layer, firstSymbolId)
+        val labelLayerId = style.layers.firstOrNull {
+            it is SymbolLayer && (
+                it.id.contains("label", ignoreCase = true) ||
+                it.id.contains("name", ignoreCase = true) ||
+                it.id.contains("place", ignoreCase = true)
+            )
+        }?.id
+        if (labelLayerId != null) {
+            style.addLayerBelow(layer, labelLayerId)
         } else {
             style.addLayer(layer)
         }
@@ -4702,1692 +4702,447 @@ data class MashiThemeProps(
     val onToggleLanguage: () -> Unit = {}
 )
 
+
 @Composable
 private fun rememberNowClock(): String {
-    var txt by remember { mutableStateOf(SimpleDateFormat("h:mm", Locale.US).format(Date())) }
+    val fmt = remember { SimpleDateFormat("HH:mm", Locale.US) }
+    var text by remember { mutableStateOf(fmt.format(Date())) }
     LaunchedEffect(Unit) {
         while (true) {
-            txt = SimpleDateFormat("h:mm", Locale.US).format(Date())
-            kotlinx.coroutines.delay(5000L)
-        }
-    }
-    return txt
-}
-
-// ---------- #1 THEME: APPLE CARPLAY (Redesigned v5.3 — exact proportions & silk wave wallpaper!) ----------
-@Composable
-private fun CarPlayThemeScreen(p: MashiThemeProps) {
-    val clock = rememberNowClock()
-
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF060914))) {
-            // Clearly visible, smooth animated Apple CarPlay silk-wave wallpaper
-            val bgAnim = rememberInfiniteTransition(label = "carplayBg")
-            val bgScale by bgAnim.animateFloat(
-                initialValue = 1.06f,
-                targetValue = 1.22f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 8500, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "bgScale"
-            )
-            val bgShiftX by bgAnim.animateFloat(
-                initialValue = -64f,
-                targetValue = 64f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 10500, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "bgShiftX"
-            )
-            val bgShiftY by bgAnim.animateFloat(
-                initialValue = -32f,
-                targetValue = 32f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 12500, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "bgShiftY"
-            )
-            val glowAlpha by bgAnim.animateFloat(
-                initialValue = 0.08f,
-                targetValue = 0.28f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 6000, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "glowAlpha"
-            )
-            Image(
-                painter = painterResource(id = R.drawable.carplay_bg),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = bgScale
-                        scaleY = bgScale
-                        translationX = bgShiftX
-                        translationY = bgShiftY
-                    }
-            )
-            // Soft breathing aurora glow layer for extra smooth motion
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(Color(0xFF38BDF8).copy(alpha = glowAlpha), Color(0xFF9333EA).copy(alpha = glowAlpha * 0.7f), Color.Transparent),
-                            radius = 900f
-                        )
-                    )
-            )
-            // Subtle headlight/night darkening wash when car lights are ON
-            if (p.isNight) {
-                Box(modifier = Modifier.fillMaxSize().background(Color(0x28020617)))
-            }
-
-            Row(modifier = Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                // LEFT VERTICAL CARPLAY SIDEBAR DOCK
-                Column(
-                    modifier = Modifier
-                        .width(118.dp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(26.dp))
-                        .background(Color(0xBB090E1E))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp))
-                        .padding(vertical = 16.dp, horizontal = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    // Clock + Weather right underneath + compact BT indicator
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(clock, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Icon(
-                                if (p.isNight) Icons.Default.NightsStay else Icons.Default.WbSunny,
-                                contentDescription = null,
-                                tint = if (p.isNight) Color(0xFF93C5FD) else Color(0xFFFDE047),
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Text(
-                                text = p.weatherText.ifBlank { "24° صافي" },
-                                color = Color(0xFFE2E8F0),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(top = 2.dp).clickable { p.onOpenBluetooth() }
-                        ) {
-                            Icon(
-                                Icons.Default.Bluetooth,
-                                null,
-                                tint = if (p.btConnected) Color(0xFF34D399) else Color(0xFF93C5FD),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                if (p.btConnected) "BT" else "—",
-                                color = Color(0xFFCBD5E1),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        CarPlaySideIcon(R.drawable.ios_ic_phone, p.iconTheme, p.customHue) {
-                            safeLaunch(p.context, Intent(Intent.ACTION_DIAL))
-                        }
-                        CarPlaySideIcon(R.drawable.ios_ic_music, p.iconTheme, p.customHue, p.onOpenRadio)
-                        CarPlaySideIcon(R.drawable.cp_ic_maps, p.iconTheme, p.customHue, p.onExpandMap)
-                    }
-
-                    IconButton(onClick = p.onOpenApps, modifier = Modifier.size(58.dp)) {
-                        Icon(Icons.Default.GridView, null, tint = Color.White, modifier = Modifier.size(40.dp))
-                    }
-                }
-
-                // MAIN SPLIT CONTENT: BIG 2x4 REAL CARPLAY ICON GRID + MAP & MUSIC
-                Row(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    // CENTER-LEFT: CRISP iOS CARPLAY ICONS + SPEED-ONLY PILL
-                    Column(
-                        modifier = Modifier.weight(1.28f).fillMaxHeight().padding(vertical = 8.dp),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Spacer(Modifier.height(4.dp))
-                        Column(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
-                            verticalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                CarPlayBigIcon(if (p.isEnglish) "Phone" else "الهاتف", R.drawable.ios_ic_phone, p.iconTheme, p.customHue) {
-                                    safeLaunch(p.context, Intent(Intent.ACTION_DIAL))
-                                }
-                                CarPlayBigIcon(if (p.isEnglish) "Music" else "الموسيقى", R.drawable.ios_ic_music, p.iconTheme, p.customHue, p.onOpenRadio)
-                                CarPlayBigIcon(if (p.isEnglish) "Maps" else "الخرائط", R.drawable.cp_ic_maps, p.iconTheme, p.customHue, p.onExpandMap)
-                                CarPlayBigIcon(if (p.isEnglish) "Now Playing" else "شغال الآن", R.drawable.cp_ic_nowplaying, p.iconTheme, p.customHue) {
-                                    safeLaunch(p.context, p.context.packageManager.getLaunchIntentForPackage("com.google.android.youtube") ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://youtube.com")))
-                                }
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                CarPlayBigIcon(if (p.isEnglish) "Bluetooth" else "بلوتوث", R.drawable.cp_ic_podcasts, p.iconTheme, p.customHue, p.onOpenBluetooth)
-                                CarPlayBigIcon(if (p.isEnglish) "Radio" else "راديو", R.drawable.ios_ic_radio, p.iconTheme, p.customHue, p.onOpenRadio)
-                                CarPlayBigIcon(if (p.isEnglish) "Recent" else "المفتوحة", R.drawable.cp_ic_messages, p.iconTheme, p.customHue, p.onOpenRecent)
-                                CarPlayBigIcon(if (p.isEnglish) "Settings" else "الإعدادات", R.drawable.ios_ic_settings, p.iconTheme, p.customHue, p.onOpenSettings)
-                            }
-                        }
-
-                        // Clean Speed-only Frosted Pill (color dots bar removed as requested)
-                        Surface(
-                            shape = RoundedCornerShape(30.dp),
-                            color = Color(0xBB0A1024),
-                            modifier = Modifier
-                                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(30.dp))
-                                .clickable { p.onOpenThemes() }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 28.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    "${p.speedKmh}",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 30.sp
-                                )
-                                Text(
-                                    if (p.isEnglish) "km/h" else "كم/س",
-                                    color = Color(0xFFCBD5E1),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(bottom = 5.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // RIGHT COLUMN: BALANCED 3D MAP + RICH GRADIENT NOW PLAYING CARD
-                    Column(
-                        modifier = Modifier.weight(0.95f).fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(24.dp),
-                            color = Color(0xFF1E293B),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1.38f)
-                                .shadow(10.dp, RoundedCornerShape(24.dp))
-                                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(24.dp))
-                        ) {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                Real3DMapView(
-                                    isNight = p.isNight,
-                                    is3DView = p.is3DView,
-                                    carLocation = p.currentLocation,
-                                    carBearing = p.currentBearing,
-                                    carMarkerStyle = p.carMarkerStyle,
-                                    carMarkerColor = p.carMarkerColor,
-                                    selectedPin = p.selectedPin,
-                                    activeRouteGeoJson = p.activeRoute?.geoJson,
-                                    onMapReady = p.onMapReady,
-                                    onMapTap = p.onMapTap
-                                )
-                                IconButton(
-                                    onClick = p.onExpandMap,
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(10.dp)
-                                        .size(36.dp)
-                                        .background(Color(0xCC0F172A), CircleShape)
-                                        .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
-                                ) {
-                                    Icon(Icons.Default.OpenInFull, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(24.dp),
-                            color = Color.Transparent,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(0.72f)
-                                .shadow(10.dp, RoundedCornerShape(24.dp))
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(Color(0xEE8B1D55), Color(0xEE4A143A), Color(0xEE23102B))
-                                    )
-                                )
-                                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(24.dp))
-                                .clickable { p.onOpenBluetooth() }
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp),
-                                verticalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.ios_ic_music),
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(56.dp)
-                                            .shadow(6.dp, RoundedCornerShape(14.dp))
-                                            .clip(RoundedCornerShape(14.dp))
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(p.mediaTitle, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1)
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(
-                                            if (p.btConnected) ((if (p.isEnglish) "Connected • " else "متصل • ") + p.btDeviceName) else p.mediaArtist,
-                                            color = Color(0xFFFCE7F3),
-                                            fontSize = 12.sp,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    IconButton(onClick = p.onMediaPrev, modifier = Modifier.size(44.dp)) {
-                                        Icon(Icons.Default.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(32.dp))
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(50.dp)
-                                            .background(Color.White.copy(alpha = 0.22f), CircleShape)
-                                            .clickable { p.onMediaPlayPause() },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(if (p.mediaIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(32.dp))
-                                    }
-                                    IconButton(onClick = p.onMediaNext, modifier = Modifier.size(44.dp)) {
-                                        Icon(Icons.Default.SkipNext, null, tint = Color.White, modifier = Modifier.size(32.dp))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CarPlayBigIcon(
-    label: String,
-    iconRes: Int,
-    theme: IconTheme,
-    customHue: Float,
-    onClick: () -> Unit
-) {
-    val shape = RoundedCornerShape(24.dp)
-    val customAccent = Color.hsv(customHue, 0.72f, 0.96f)
-    val borderColor = when (theme) {
-        IconTheme.GLASS -> Color.White.copy(alpha = 0.78f)
-        IconTheme.GOLD -> Color(0xFFFEF3C7)
-        IconTheme.NEON -> customAccent
-        else -> Color.White.copy(alpha = 0.26f)
-    }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable(onClick = onClick)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(104.dp)
-                .shadow(12.dp, shape)
-                .clip(shape)
-                .border(if (theme == IconTheme.NEON) 2.dp else 1.dp, borderColor, shape),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                painter = painterResource(id = iconRes),
-                contentDescription = label,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-                alpha = if (theme == IconTheme.GLASS) 0.72f else 1f
-            )
-            if (theme == IconTheme.GLASS) {
-                Box(modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.22f)))
-            } else if (theme == IconTheme.CUSTOM) {
-                Box(modifier = Modifier.fillMaxSize().background(customAccent.copy(alpha = 0.48f)))
-            } else if (theme == IconTheme.GOLD) {
-                Box(modifier = Modifier.fillMaxSize().background(Color(0x55D97706)))
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = label,
-            color = Color.White,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun CarPlaySideIcon(
-    iconRes: Int,
-    theme: IconTheme,
-    customHue: Float,
-    onClick: () -> Unit
-) {
-    val shape = RoundedCornerShape(18.dp)
-    val customAccent = Color.hsv(customHue, 0.72f, 0.96f)
-    Box(
-        modifier = Modifier
-            .size(72.dp)
-            .shadow(6.dp, shape)
-            .clip(shape)
-            .border(1.dp, Color.White.copy(alpha = 0.34f), shape)
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Image(
-            painter = painterResource(id = iconRes),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-            alpha = if (theme == IconTheme.GLASS) 0.75f else 1f
-        )
-        if (theme == IconTheme.CUSTOM) {
-            Box(modifier = Modifier.fillMaxSize().background(customAccent.copy(alpha = 0.42f)))
-        }
-    }
-}
-
-// ---------- #2 THEME: COLOR SPLIT (Polished v5.3 — locked LTR + big car render!) ----------
-@Composable
-private fun ColorSplitThemeScreen(p: MashiThemeProps) {
-    val clock = rememberNowClock()
-    val dateStr = remember(p.isEnglish) { SimpleDateFormat(if (p.isEnglish) "EEE, MMM d, yyyy" else "yyyy/MM/dd  EEEE", if (p.isEnglish) Locale.US else Locale("ar")).format(Date()) }
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFF070B22))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = Color(0xFF111827),
-                    modifier = Modifier.weight(1.05f).fillMaxHeight().border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(14.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp)).clickable { p.onOpenCarLibrary() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                painter = painterResource(id = p.selectedCar.rearResId),
-                                contentDescription = p.selectedCar.displayName,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("${p.speedKmh}", color = Color.White, fontWeight = FontWeight.Black, fontSize = 56.sp)
-                            Text(if (p.isEnglish) "km/h" else "كم/س", color = Color(0xFF60A5FA), fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(bottom = 12.dp))
-                        }
-                        Text("${p.selectedCar.displayName}  •  ${p.weatherText}", color = Color(0xFFCBD5E1), fontSize = 12.sp)
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.weight(1f).fillMaxHeight().shadow(8.dp, RoundedCornerShape(24.dp)).clickable { p.onOpenBluetooth() }
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFD946EF), Color(0xFFF43F5E)))).padding(16.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.align(Alignment.Center).offset(y = (-16).dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.glyph_music),
-                                contentDescription = if (p.isEnglish) "Music" else "موسيقى",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(82.dp)
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            Text(
-                                if (p.isEnglish) (if (p.mediaTitle == "اضغط للتشغيل") "Tap to play" else p.mediaTitle) else p.mediaTitle,
-                                color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, maxLines = 1
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(onClick = p.onMediaPrev) { Icon(Icons.Default.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
-                            Box(modifier = Modifier.size(50.dp).background(Color.White.copy(alpha = 0.25f), CircleShape).clickable { p.onMediaPlayPause() }, contentAlignment = Alignment.Center) {
-                                Icon(if (p.mediaIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(30.dp))
-                            }
-                            IconButton(onClick = p.onMediaNext) { Icon(Icons.Default.SkipNext, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
-                        }
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.weight(0.95f).fillMaxHeight().shadow(8.dp, RoundedCornerShape(24.dp)).clickable { p.onOpenRadio() }
-                ) {
-                    Box(
-                        modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFFBBF24), Color(0xFFEA580C)))).padding(16.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.align(Alignment.Center).offset(y = (-16).dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(Icons.Default.Radio, null, tint = Color.White, modifier = Modifier.size(82.dp))
-                            Spacer(Modifier.height(14.dp))
-                            Text(if (p.isEnglish) "Radio Egypt" else "راديو مصر", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
-                            Text(
-                                if (p.isEnglish) (if (p.radioPlaying) "Playing now" else "Tap to play") else (if (p.radioPlaying) "شغّال الآن" else "اضغط للتشغيل"),
-                                color = Color.White.copy(alpha = 0.92f), fontSize = 13.sp
-                            )
-                        }
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.weight(0.95f).fillMaxHeight().shadow(8.dp, RoundedCornerShape(24.dp)).clickable { p.onExpandMap() }
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF22D3EE), Color(0xFF2563EB)))).padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(clock, color = Color.White, fontWeight = FontWeight.Black, fontSize = 48.sp)
-                        Spacer(Modifier.height(8.dp))
-                        Text(dateStr, color = Color.White.copy(alpha = 0.95f), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().background(Color(0xFF11183A), RoundedCornerShape(18.dp)).padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CarPlaySideIcon(R.drawable.cp_ic_maps, p.iconTheme, p.customHue, p.onExpandMap)
-                CarPlaySideIcon(R.drawable.cp_ic_themes, p.iconTheme, p.customHue, p.onOpenThemes)
-                CarPlaySideIcon(R.drawable.cp_ic_apps, p.iconTheme, p.customHue, p.onOpenApps)
-                CarPlaySideIcon(R.drawable.cp_ic_phone, p.iconTheme, p.customHue) { safeLaunch(p.context, Intent(Intent.ACTION_DIAL)) }
-                CarPlaySideIcon(R.drawable.cp_ic_settings, p.iconTheme, p.customHue, p.onOpenSettings)
-            }
-        }
-    }
-}
-
-// ---------- #3 THEME: HMI NIGHT CLUSTER (Polished v5.3 — locked LTR + crisp car render!) ----------
-@Composable
-private fun HmiNightThemeScreen(p: MashiThemeProps) {
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Column(
-            modifier = Modifier.fillMaxSize().background(Color(0xFF070B14)).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = Color(0xFF111827),
-                    modifier = Modifier.weight(0.85f).fillMaxHeight().border(1.dp, Color(0xFF1F2937), RoundedCornerShape(24.dp))
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(168.dp)) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                drawArc(color = Color(0xFF1F2937), startAngle = 140f, sweepAngle = 260f, useCenter = false, style = Stroke(width = 16.dp.toPx()))
-                                val sweep = (p.speedKmh.coerceIn(0, 180) / 180f) * 260f
-                                drawArc(color = Color(0xFF3B82F6), startAngle = 140f, sweepAngle = sweep, useCenter = false, style = Stroke(width = 16.dp.toPx()))
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("${p.speedKmh}", color = Color.White, fontWeight = FontWeight.Black, fontSize = 54.sp)
-                                Text(if (p.isEnglish) "km/h" else "كم/س", color = Color(0xFF94A3B8), fontSize = 13.sp)
-                            }
-                        }
-                        Box(
-                            modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp)).clickable { p.onOpenCarLibrary() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                painter = painterResource(id = p.selectedCar.rearResId),
-                                contentDescription = p.selectedCar.displayName,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                            CarPlaySideIcon(R.drawable.cp_ic_radio, p.iconTheme, p.customHue, p.onOpenRadio)
-                            CarPlaySideIcon(R.drawable.cp_ic_themes, p.iconTheme, p.customHue, p.onOpenThemes)
-                            CarPlaySideIcon(R.drawable.cp_ic_settings, p.iconTheme, p.customHue, p.onOpenSettings)
-                        }
-                    }
-                }
-                Column(modifier = Modifier.weight(1.45f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = Color(0xFF0F172A),
-                        modifier = Modifier.fillMaxWidth().weight(1f).border(1.dp, Color(0xFF1F2937), RoundedCornerShape(24.dp))
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            Real3DMapView(
-                                isNight = true,
-                                is3DView = p.is3DView,
-                                carLocation = p.currentLocation,
-                                carBearing = p.currentBearing,
-                                carMarkerStyle = p.carMarkerStyle,
-                                carMarkerColor = p.carMarkerColor,
-                                selectedPin = p.selectedPin,
-                                activeRouteGeoJson = p.activeRoute?.geoJson,
-                                onMapReady = p.onMapReady,
-                                onMapTap = p.onMapTap
-                            )
-                            IconButton(
-                                onClick = p.onExpandMap,
-                                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(36.dp).background(Color(0xCC090E1A), CircleShape)
-                            ) { Icon(Icons.Default.OpenInFull, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color(0xFF111827),
-                        modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFF1F2937), RoundedCornerShape(20.dp)).clickable { p.onOpenBluetooth() }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(p.mediaTitle, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
-                                Text(p.mediaArtist, color = Color(0xFF94A3B8), fontSize = 11.sp, maxLines = 1)
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = p.onMediaPrev) { Icon(Icons.Default.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
-                                IconButton(onClick = p.onMediaPlayPause) { Icon(if (p.mediaIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color(0xFF10B981), modifier = Modifier.size(32.dp)) }
-                                IconButton(onClick = p.onMediaNext) { Icon(Icons.Default.SkipNext, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ---------- #4 THEME: PRO DARK (Polished v5.3 — locked LTR + giant top-down car!) ----------
-@Composable
-private fun ProDarkThemeScreen(p: MashiThemeProps) {
-    val clock = rememberNowClock()
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(modifier = Modifier.fillMaxSize().background(Color(0xFF0D111A))) {
-            Column(
-                modifier = Modifier.width(78.dp).fillMaxHeight().background(Color(0xFF090D15)).padding(vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    CarPlaySideIcon(R.drawable.cp_ic_maps, p.iconTheme, p.customHue, p.onExpandMap)
-                    CarPlaySideIcon(R.drawable.cp_ic_apps, p.iconTheme, p.customHue, p.onOpenApps)
-                    CarPlaySideIcon(R.drawable.cp_ic_music, p.iconTheme, p.customHue, p.onOpenRadio)
-                    CarPlaySideIcon(R.drawable.cp_ic_phone, p.iconTheme, p.customHue) { safeLaunch(p.context, Intent(Intent.ACTION_DIAL)) }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    CarPlaySideIcon(R.drawable.cp_ic_themes, p.iconTheme, p.customHue, p.onOpenThemes)
-                    CarPlaySideIcon(R.drawable.cp_ic_settings, p.iconTheme, p.customHue, p.onOpenSettings)
-                }
-            }
-            Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (p.btConnected) "LTE • BT: ${p.btDeviceName}" else (if (p.isEnglish) "LTE • Ready" else "LTE • جاهز"), color = Color(0xFFCBD5E1), fontSize = 12.sp)
-                    Text("${p.weatherText}   $clock", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                }
-                Row(modifier = Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = Color(0xFF1A202E),
-                        modifier = Modifier.weight(0.85f).fillMaxHeight()
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxSize().padding(16.dp),
-                            verticalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1.25f)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .clickable { p.onOpenCarLibrary() },
-                                contentAlignment = Alignment.BottomCenter
-                            ) {
-                                Image(
-                                    painter = painterResource(id = p.selectedCar.topResId),
-                                    contentDescription = p.selectedCar.displayName,
-                                    contentScale = ContentScale.Crop,
-                                    alignment = Alignment.BottomCenter,
-                                    modifier = Modifier.fillMaxWidth().fillMaxHeight(1.55f)
-                                )
-                            }
-                            Column {
-                                Text(p.selectedCar.displayName, color = Color(0xFF94A3B8), fontSize = 12.sp)
-                                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("${p.speedKmh}", color = Color.White, fontWeight = FontWeight.Black, fontSize = 52.sp)
-                                    Text(if (p.isEnglish) "km/h" else "كم/س", color = Color(0xFF94A3B8), fontSize = 14.sp, modifier = Modifier.padding(bottom = 11.dp))
-                                }
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFF242C3F), modifier = Modifier.weight(1f).clickable { p.onOpenRadio() }) {
-                                    Column(modifier = Modifier.padding(12.dp)) {
-                                        Icon(Icons.Default.Radio, null, tint = Color(0xFF3B82F6), modifier = Modifier.size(22.dp))
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(if (p.isEnglish) "Radio" else "راديو", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                    }
-                                }
-                                Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFF242C3F), modifier = Modifier.weight(1f).clickable { p.onOpenBluetooth() }) {
-                                    Column(modifier = Modifier.padding(12.dp)) {
-                                        Icon(Icons.Default.Bluetooth, null, tint = if (p.btConnected) Color(0xFF34D399) else Color(0xFF3B82F6), modifier = Modifier.size(22.dp))
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(if (p.isEnglish) "Bluetooth" else "بلوتوث", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                    }
-                                }
-                            }
-                            Text(if (p.isEnglish) "Trip: ${String.format(Locale.US, "%.1f", p.tripDistanceKm)} km • ${p.tripMinutes} m" else "الرحلة: ${String.format(Locale.US, "%.1f", p.tripDistanceKm)} كم • ${p.tripMinutes} د", color = Color(0xFF94A3B8), fontSize = 11.sp)
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = Color(0xFF1A202E),
-                        modifier = Modifier.weight(1.45f).fillMaxHeight()
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            Real3DMapView(
-                                isNight = true,
-                                is3DView = p.is3DView,
-                                carLocation = p.currentLocation,
-                                carBearing = p.currentBearing,
-                                carMarkerStyle = p.carMarkerStyle,
-                                carMarkerColor = p.carMarkerColor,
-                                selectedPin = p.selectedPin,
-                                activeRouteGeoJson = p.activeRoute?.geoJson,
-                                onMapReady = p.onMapReady,
-                                onMapTap = p.onMapTap
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = Color(0xE01A202E),
-                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(p.mediaTitle, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
-                                        Text(p.mediaArtist, color = Color(0xFF94A3B8), fontSize = 11.sp, maxLines = 1)
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(onClick = p.onMediaPrev) { Icon(Icons.Default.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
-                                        IconButton(onClick = p.onMediaPlayPause) { Icon(if (p.mediaIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
-                                        IconButton(onClick = p.onMediaNext) { Icon(Icons.Default.SkipNext, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// =========================================================
-// v5.1: Car Library (مكتبة السيارات — Rear + Top-Down Studio Renders)
-// =========================================================
-
-enum class CarLibraryModel(
-    val brand: String,
-    val displayName: String,
-    val colorLabel: String,
-    val rearResId: Int,
-    val topResId: Int
-) {
-    NISSAN_SUNNY("Nissan", "نيسان صني N17", "رمادي ميتاليك", R.drawable.car_sunny_rear, R.drawable.car_sunny_top),
-    TOYOTA_COROLLA("Toyota", "تويوتا كورولا", "أبيض لؤلؤي", R.drawable.car_corolla_rear, R.drawable.car_corolla_top),
-    HYUNDAI_ELANTRA("Hyundai", "هيونداي إلنترا", "أزرق ميتاليك", R.drawable.car_elantra_rear, R.drawable.car_elantra_top),
-    KIA_SPORTAGE("Kia", "كيا سبورتاج SUV", "رمادي داكن", R.drawable.car_sportage_rear, R.drawable.car_sportage_top),
-    MG_5("MG", "إم جي MG5", "أحمر ميتاليك", R.drawable.car_mg5_rear, R.drawable.car_mg5_top),
-    SKODA_OCTAVIA("Skoda", "سكودا أوكتافيا", "رمادي داكن", R.drawable.car_octavia_rear, R.drawable.car_octavia_top),
-    MERCEDES_C("Mercedes", "مرسيدس C-Class", "أسود لامع", R.drawable.car_mercedes_rear, R.drawable.car_mercedes_top),
-    BMW_3("BMW", "BMW الفئة الثالثة", "فضي ميتاليك", R.drawable.car_bmw_rear, R.drawable.car_bmw_top),
-    BYD_SEAL("BYD", "BYD Seal", "أبيض لؤلؤي", R.drawable.car_byd_rear, R.drawable.car_byd_top)
-}
-
-@Composable
-private fun CarLibraryDialog(
-    selected: CarLibraryModel,
-    onSelect: (CarLibraryModel) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF0F172A),
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.DirectionsCar, contentDescription = null, tint = Color(0xFF38BDF8))
-                Text("مكتبة السيارات", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("اختار عربيتك — هتظهر أوتوماتيك بالمنظور الخلفي والعلوي في الثيمات", color = Color(0xFF94A3B8), fontSize = 11.sp)
-                CarLibraryModel.entries.forEach { car ->
-                    val isSel = car == selected
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (isSel) Color(0xFF1E3A8A) else Color(0xFF1E293B),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(if (isSel) 2.dp else 1.dp, if (isSel) Color(0xFF38BDF8) else Color(0xFF334155), RoundedCornerShape(16.dp))
-                            .clickable { onSelect(car) }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Image(
-                                painter = painterResource(id = car.rearResId),
-                                contentDescription = car.displayName,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(width = 88.dp, height = 58.dp).clip(RoundedCornerShape(10.dp))
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(car.displayName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Text("${car.brand} • ${car.colorLabel}", color = Color(0xFFCBD5E1), fontSize = 11.sp)
-                            }
-                            if (isSel) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF38BDF8))
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("إغلاق", color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold) }
-        }
-    )
-}
-
-
-// ==================== MASHI VIP & TRIAL SYSTEM ====================
-data class VipStatus(
-    val isVip: Boolean,
-    val isTrial: Boolean,
-    val remainingText: String,
-    val planLabel: String
-) {
-    val isUnlocked: Boolean get() = isVip || isTrial
-}
-
-object VipManager {
-    // ⏱️ مهلة التجربة المجانية: 7 أيام (7 days)
-    // لتغييرها إلى 7 أيام بعد التجربة: استبدل السطر التالي بـ:
-    // const val TRIAL_DURATION_MS = 7L * 24L * 60L * 60L * 1000L
-    const val TRIAL_DURATION_MS = 7L * 24L * 60L * 60L * 1000L
-
-    private const val KEY_FIRST_LAUNCH = "vip_first_launch_ms"
-    private const val KEY_VIP_CODE = "vip_active_code"
-    private const val KEY_VIP_PLAN = "vip_active_plan"
-    private const val KEY_VIP_EXPIRES = "vip_expires_at_ms"
-
-    fun ensureFirstLaunch(prefs: SharedPreferences) {
-        if (!prefs.contains(KEY_FIRST_LAUNCH)) {
-            prefs.edit().putLong(KEY_FIRST_LAUNCH, System.currentTimeMillis()).apply()
-        }
-    }
-
-    fun expireTrialForTest(prefs: SharedPreferences) {
-        prefs.edit()
-            .putLong(KEY_FIRST_LAUNCH, System.currentTimeMillis() - TRIAL_DURATION_MS - 60_000L)
-            .remove(KEY_VIP_EXPIRES)
-            .remove(KEY_VIP_CODE)
-            .remove(KEY_VIP_PLAN)
-            .apply()
-    }
-
-    fun getStatus(prefs: SharedPreferences): VipStatus {
-        ensureFirstLaunch(prefs)
-        val now = System.currentTimeMillis()
-        val expiresAt = prefs.getLong(KEY_VIP_EXPIRES, 0L)
-        val plan = prefs.getString(KEY_VIP_PLAN, "") ?: ""
-
-        if (expiresAt > 0L) {
-            if (expiresAt == Long.MAX_VALUE) {
-                return VipStatus(
-                    isVip = true,
-                    isTrial = false,
-                    remainingText = "جميع الثيمات والمميزات مفتوحة مدى الحياة",
-                    planLabel = "VIP مدى الحياة"
-                )
-            }
-            val left = expiresAt - now
-            if (left > 0L) {
-                val days = (left / (24L * 60L * 60L * 1000L)).coerceAtLeast(1L)
-                val label = when (plan) {
-                    "yearly" -> "VIP سنوي"
-                    else -> "VIP شهري"
-                }
-                return VipStatus(
-                    isVip = true,
-                    isTrial = false,
-                    remainingText = "متبقي $days يوم على انتهاء اشتراكك",
-                    planLabel = label
-                )
-            }
-        }
-
-        val firstLaunch = prefs.getLong(KEY_FIRST_LAUNCH, now)
-        val trialEnd = firstLaunch + TRIAL_DURATION_MS
-        val trialLeft = trialEnd - now
-        return if (trialLeft > 0L) {
-            val mins = (trialLeft / 60_000L).coerceAtLeast(1L)
-            val txt = when {
-                mins >= 1440L -> {
-                    val days = mins / 1440L
-                    val remH = (mins % 1440L) / 60L
-                    "متبقي $days يوم و $remH ساعة من التجربة المجانية"
-                }
-                mins >= 60L -> {
-                    val hrs = mins / 60L
-                    val remM = mins % 60L
-                    "متبقي $hrs ساعة و $remM دقيقة من التجربة المجانية"
-                }
-                else -> "متبقي $mins دقيقة من التجربة المجانية"
-            }
-            VipStatus(
-                isVip = false,
-                isTrial = true,
-                remainingText = txt,
-                planLabel = "فترة تجريبية"
-            )
-        } else {
-            VipStatus(
-                isVip = false,
-                isTrial = false,
-                remainingText = "انتهت فترة التجربة — ثيم Color Split فقط شغال. فعّل VIP لفتح باقي الثيمات والمميزات.",
-                planLabel = "منتهي"
-            )
-        }
-    }
-
-    private const val API_BASE_URL = "https://fragrant-sound-d0ca.omarhero446.workers.dev"
-
-    fun getDeviceId(context: Context): String {
-        return try {
-            Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
-                ?: "unknown-device"
-        } catch (_: Exception) {
-            "unknown-device"
-        }
-    }
-
-    fun activateCodeOnline(
-        context: Context,
-        prefs: SharedPreferences,
-        rawInput: String
-    ): Pair<Boolean, String> {
-        val code = rawInput.trim().uppercase()
-        if (code.isEmpty()) return false to "اكتب كود التفعيل أولاً"
-
-        return try {
-            val deviceId = getDeviceId(context)
-            val url = URL("$API_BASE_URL/api/activate")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 10_000
-                readTimeout = 10_000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-            }
-            val payload = JSONObject().apply {
-                put("code", code)
-                put("deviceId", deviceId)
-            }.toString()
-            conn.outputStream.use { os -> os.write(payload.toByteArray(Charsets.UTF_8)) }
-
-            val status = conn.responseCode
-            val bodyStream = if (status in 200..299) conn.inputStream else conn.errorStream
-            val respText = bodyStream?.bufferedReader()?.use { it.readText() } ?: "{}"
-            val json = JSONObject(respText)
-
-            if (status in 200..299 && json.optBoolean("ok", false)) {
-                val planKey = json.optString("plan", "monthly")
-                val days = json.optInt("days", 30)
-                val now = System.currentTimeMillis()
-                val expiresAt = if (planKey == "lifetime" || days >= 30000) {
-                    Long.MAX_VALUE
-                } else {
-                    now + days.toLong() * 24L * 60L * 60L * 1000L
-                }
-                prefs.edit()
-                    .putString(KEY_VIP_CODE, code)
-                    .putString(KEY_VIP_PLAN, planKey)
-                    .putLong(KEY_VIP_EXPIRES, expiresAt)
-                    .apply()
-                true to (json.optString("message").ifBlank { "تم تفعيل مشي VIP بنجاح!" })
-            } else {
-                false to (json.optString("error").ifBlank { "كود التفعيل غير صحيح" })
-            }
-        } catch (_: Exception) {
-            false to "تأكد من اتصال الإنترنت على الشاشة وحاول مرة أخرى"
-        }
-    }
-}
-
-@Composable
-fun VipPaywallDialog(
-    isEnglish: Boolean,
-    status: VipStatus,
-    onActivateCode: (String, (Boolean, String) -> Unit) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var codeInput by remember { mutableStateOf("") }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-    var isLoading by remember { mutableStateOf(false) }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = Color(0xFF0A1222),
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.5.dp, Color(0xFF00D4B4).copy(alpha = 0.55f), RoundedCornerShape(24.dp))
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = Color(0xFF00D4B4).copy(alpha = 0.16f),
-                    modifier = Modifier.size(56.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("👑", fontSize = 28.sp)
-                    }
-                }
-                Text(
-                    text = if (isEnglish) "Upgrade to Mashi VIP" else "حوّل إلى مشي VIP",
-                    color = Color.White,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Black
-                )
-                Text(
-                    text = if (status.isVip) status.remainingText
-                    else if (isEnglish) "Your free trial ended. Only Color Split stays active. Enter your VIP code to unlock all themes & features."
-                    else "انتهت فترة التجربة المجانية — ثيم Color Split فقط هو اللي شغال دلوقتي. أدخل كود VIP لفتح كل الثيمات والمميزات.",
-                    color = Color(0xFFCBD5E1),
-                    fontSize = 13.sp
-                )
-                OutlinedTextField(
-                    value = codeInput,
-                    onValueChange = {
-                        codeInput = it.uppercase()
-                        errorMsg = null
-                    },
-                    singleLine = true,
-                    placeholder = { Text("MASHI-XXXX-XXXX-VIP", color = Color(0xFF64748B), fontSize = 13.sp) },
-                    label = { Text(if (isEnglish) "VIP Code" else "كود التفعيل", color = Color(0xFF00D4B4)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (errorMsg != null) {
-                    Text(errorMsg!!, color = Color(0xFFFDA4AF), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-                Button(
-                    onClick = {
-                        if (!isLoading) {
-                            isLoading = true
-                            errorMsg = null
-                            onActivateCode(codeInput) { ok, msg ->
-                                isLoading = false
-                                if (!ok) errorMsg = msg
-                            }
-                        }
-                    },
-                    enabled = !isLoading,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF00D4B4),
-                        contentColor = Color(0xFF04101A)
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(46.dp)
-                ) {
-                    Text(
-                        if (isLoading) (if (isEnglish) "Verifying..." else "جاري التحقق من الكود...")
-                        else (if (isEnglish) "Activate VIP" else "تفعيل الكود الآن"),
-                        fontWeight = FontWeight.Black,
-                        fontSize = 15.sp
-                    )
-                }
-                TextButton(onClick = onDismiss) {
-                    Text(
-                        if (isEnglish) "Continue with Color Split" else "المتابعة بثيم Color Split",
-                        color = Color(0xFF94A3B8),
-                        fontSize = 12.sp
-                    )
-                }
-            }
-        }
-    }
-}
-
-
-data class AppUpdateInfo(
-    val versionCode: Int,
-    val versionName: String,
-    val apkUrl: String,
-    val changelog: String,
-    val forceUpdate: Boolean
-)
-
-object AppUpdater {
-    private const val VERSION_URL = "https://fragrant-sound-d0ca.omarhero446.workers.dev/api/version"
-    private const val KEY_LAST_CHECK = "app_update_last_check_ms"
-    private const val CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L // كل 6 ساعات
-
-    fun getCurrentVersionCode(context: Context): Int {
-        return try {
-            val info = context.packageManager.getPackageInfo(context.packageName, 0)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode.toInt()
-            else @Suppress("DEPRECATION") info.versionCode
-        } catch (_: Exception) {
-            0
-        }
-    }
-
-    fun checkForUpdate(context: Context, prefs: SharedPreferences, forceCheck: Boolean = false): AppUpdateInfo? {
-        return try {
-            val now = System.currentTimeMillis()
-            val last = prefs.getLong(KEY_LAST_CHECK, 0L)
-            if (!forceCheck && now - last < CHECK_INTERVAL_MS) return null
-            prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
-
-            val conn = (java.net.URL(VERSION_URL).openConnection() as java.net.HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 7000
-                readTimeout = 7000
-            }
-            if (conn.responseCode !in 200..299) return null
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            val json = org.json.JSONObject(body)
-            if (!json.optBoolean("ok", false)) return null
-
-            val latestCode = json.optInt("latestVersionCode", 0)
-            val currentCode = getCurrentVersionCode(context)
-            val apkUrl = json.optString("apkUrl", "").trim()
-            if (latestCode <= currentCode || apkUrl.isBlank()) return null
-
-            AppUpdateInfo(
-                versionCode = latestCode,
-                versionName = json.optString("latestVersionName", "v$latestCode"),
-                apkUrl = apkUrl,
-                changelog = json.optString("changelog", "تحسينات عامة وإصلاحات في مشي."),
-                forceUpdate = json.optBoolean("forceUpdate", false)
-            )
-        } catch (_: Exception) {
-            null
-        }
-    }
-}
-
-@Composable
-fun AppUpdateDialog(
-    isEnglish: Boolean,
-    info: AppUpdateInfo,
-    onUpdateNow: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    androidx.compose.ui.window.Dialog(onDismissRequest = { if (!info.forceUpdate) onDismiss() }) {
-        Surface(
-            color = Color(0xFF0B1424),
-            shape = RoundedCornerShape(22.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF00D4B4).copy(alpha = 0.5f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = if (isEnglish) "New Update Available!" else "تحديث جديد متاح!",
-                    color = Color(0xFF00D4B4),
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Black
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = info.versionName,
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = info.changelog,
-                    color = Color(0xFFCBD5E1),
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 19.sp
-                )
-                Spacer(Modifier.height(18.dp))
-                Button(
-                    onClick = onUpdateNow,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF00D4B4),
-                        contentColor = Color(0xFF04101A)
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(46.dp)
-                ) {
-                    Text(
-                        if (isEnglish) "Update Now" else "تحديث الآن",
-                        fontWeight = FontWeight.Black,
-                        fontSize = 15.sp
-                    )
-                }
-                if (!info.forceUpdate) {
-                    Spacer(Modifier.height(6.dp))
-                    TextButton(onClick = onDismiss) {
-                        Text(
-                            if (isEnglish) "Later" else "لاحقاً",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-
-// =====================================================================
-//  MASHI v6.4.0 — 5 NEW THEMES
-//  1) بحيرة الجسر (Living Weather/Time Lake & Bridge)
-//  2) الصحراء والمغامرة (Photorealistic Dunes + Drifting Sand)
-//  3) الأبيض الفخم (Light Minimal Studio + Universal Widgets)
-//  4) الخريطة الذكية (Real 3D Dark Map + AI Voice Orb)
-//  5) الاستوديو الداكن (Side Profile Cars + Red/White KPIs)
-// =====================================================================
-
-@Composable
-private fun TransparentAnalogClock(
-    modifier: Modifier = Modifier,
-    accent: Color = Color(0xFF00D4B4)
-) {
-    val cal = remember { java.util.Calendar.getInstance() }
-    var h by remember { mutableStateOf(cal.get(java.util.Calendar.HOUR)) }
-    var m by remember { mutableStateOf(cal.get(java.util.Calendar.MINUTE)) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            val now = java.util.Calendar.getInstance()
-            h = now.get(java.util.Calendar.HOUR)
-            m = now.get(java.util.Calendar.MINUTE)
+            text = fmt.format(Date())
             kotlinx.coroutines.delay(15_000L)
         }
     }
-    val hAngle = (h % 12) * 30f + m * 0.5f
-    val mAngle = m * 6f
-    Canvas(modifier = modifier) {
-        val cx = size.width / 2f
-        val cy = size.height / 2f
-        val r = size.minDimension / 2f - 4f
-        drawCircle(color = Color.White.copy(alpha = 0.10f), radius = r, center = Offset(cx, cy))
-        drawCircle(color = Color.White.copy(alpha = 0.72f), radius = r, center = Offset(cx, cy), style = Stroke(width = 3f))
-        for (i in 0 until 60) {
-            val ang = Math.toRadians((i * 6 - 90).toDouble())
-            val major = i % 5 == 0
-            val r1 = if (major) r - 14f else r - 7f
-            drawLine(
-                color = Color.White.copy(alpha = if (major) 0.92f else 0.45f),
-                start = Offset(cx + (cos(ang) * r1).toFloat(), cy + (sin(ang) * r1).toFloat()),
-                end = Offset(cx + (cos(ang) * (r - 2f)).toFloat(), cy + (sin(ang) * (r - 2f)).toFloat()),
-                strokeWidth = if (major) 3f else 1.4f
-            )
-        }
-        val hRad = Math.toRadians((hAngle - 90f).toDouble())
-        drawLine(Color.White, Offset(cx, cy), Offset(cx + (cos(hRad) * r * 0.5f).toFloat(), cy + (sin(hRad) * r * 0.5f).toFloat()), strokeWidth = 5f)
-        val mRad = Math.toRadians((mAngle - 90f).toDouble())
-        drawLine(Color.White, Offset(cx, cy), Offset(cx + (cos(mRad) * r * 0.72f).toFloat(), cy + (sin(mRad) * r * 0.72f).toFloat()), strokeWidth = 3.2f)
-        drawCircle(accent, radius = 6f, center = Offset(cx, cy))
-    }
+    return text
 }
 
+// =========================================================================
+// #4 THEME: NEON CARDS 3D (Map | 3D Lane Speed | Radio Waveform | Quick Apps)
+// =========================================================================
 @Composable
-private fun MashiDynamicIsland(
-    title: String,
-    artist: String,
-    isPlaying: Boolean,
-    accent: Color,
-    onToggle: () -> Unit
-) {
-    Surface(
-        onClick = onToggle,
-        color = Color(0xEA05070C),
-        shape = RoundedCornerShape(999.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier.size(26.dp).clip(CircleShape).background(accent),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = Color(0xFF04101A),
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-            Column(modifier = Modifier.widthIn(max = 170.dp)) {
-                Text(title.ifBlank { "موسيقى مشي" }, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (artist.isNotBlank()) Text(artist, color = Color.White.copy(alpha = 0.65f), fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-@Composable
-fun LivingSceneThemeScreen(props: MashiThemeProps, isDesert: Boolean) {
-    val accent = if (isDesert) Color(0xFFF5C280) else Color(0xFF00D4B4)
-    val bgRes = if (isDesert) R.drawable.theme_desert_dunes else R.drawable.theme_lake_bridge
-    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
-    val nightDim = if (!isDesert && (hour >= 19 || hour < 5)) 0.56f else if (!isDesert && (hour >= 17 || hour < 7)) 0.25f else 0.16f
-    val dateLabel = remember { SimpleDateFormat("EEEE • d MMM", Locale("ar")).format(Date()) }
-    val dirs = listOf("شمال", "شمال شرق", "شرق", "جنوب شرق", "جنوب", "جنوب غرب", "غرب", "شمال غرب")
-    val dirLabel = dirs[((props.currentBearing / 45f).roundToInt() % 8 + 8) % 8]
-    val inf = rememberInfiniteTransition(label = "sceneAnim")
-    val drift by inf.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "drift"
+fun NeonCards3DThemeScreen(props: MashiThemeProps) {
+    val clock = rememberNowClock()
+    val dateLabel = remember { SimpleDateFormat("EEEE • yyyy-MM-dd", Locale("ar")).format(Date()) }
+    val cyan = Color(0xFF22D3EE)
+    val inf = rememberInfiniteTransition(label = "neonWave")
+    val wavePhase by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 6.28318f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing)),
+        label = "wavePhase"
     )
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Image(painter = painterResource(bgRes), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF040A14).copy(alpha = nightDim)))
-        if (!isDesert) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                for (i in 0 until 10) {
-                    val y = size.height * (0.62f + i * 0.035f)
-                    val x = ((drift * 0.8f + i * 0.13f) % 1f) * size.width
-                    drawLine(Color.White.copy(alpha = 0.14f), Offset(x, y), Offset(x + 48f, y), strokeWidth = 1.6f)
-                }
-            }
-        }
-
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.linearGradient(listOf(Color(0xFF0A1219), Color(0xFF10202C), Color(0xFF09131B))))
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Top Clock + Date + Theme Switcher Pill
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Surface(color = Color(0x700A1220), shape = RoundedCornerShape(999.dp)) {
-                    Text(
-                        if (isDesert) "🏜️ الصحراء والمغامرة" else "${props.weatherText.ifBlank { "بحيرة الجسر" }}",
-                        color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
-                }
-                MashiDynamicIsland(
-                    title = props.mediaTitle,
-                    artist = props.mediaArtist,
-                    isPlaying = props.mediaIsPlaying,
-                    accent = accent,
-                    onToggle = props.onMediaPlayPause
-                )
-                Spacer(Modifier.width(90.dp))
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    color = if (isDesert) Color(0x42180F09) else Color(0x3808101E),
-                    shape = RoundedCornerShape(18.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.42f))
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("السرعة", color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text("${props.speedKmh}", color = Color.White, fontSize = 48.sp, fontWeight = FontWeight.Black)
-                        Text("كم/س • ${String.format(Locale.US, "%.1f", props.tripDistanceKm)} كم", color = Color.White.copy(alpha = 0.82f), fontSize = 11.sp)
-                    }
-                }
-
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Surface(color = Color(0x6608101E), shape = CircleShape, border = androidx.compose.foundation.BorderStroke(2.dp, accent.copy(alpha = 0.65f)), modifier = Modifier.size(112.dp)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Navigation, contentDescription = null, tint = accent, modifier = Modifier.size(44.dp).graphicsLayer { rotationZ = -props.currentBearing })
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text("${props.currentBearing.roundToInt()}° $dirLabel", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    TransparentAnalogClock(modifier = Modifier.size(112.dp), accent = accent)
-                    Spacer(Modifier.height(6.dp))
-                    Text(dateLabel, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(clock, color = Color.White, fontSize = 54.sp, fontWeight = FontWeight.Light)
+                Column(modifier = Modifier.padding(bottom = 8.dp)) {
+                    Text(dateLabel, color = Color(0xFFCBD5E1), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(props.weatherText.ifBlank { "24° صافي" }, color = cyan, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
-
             Surface(
-                color = Color(0x7A08101E),
-                shape = RoundedCornerShape(22.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                modifier = Modifier.align(Alignment.CenterHorizontally)
+                color = Color(0x4422D3EE),
+                shape = RoundedCornerShape(999.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, cyan.copy(alpha = 0.55f)),
+                modifier = Modifier.clickable { props.onOpenThemes() }
             ) {
-                Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val dockItems = listOf(
-                        R.drawable.cp_ic_maps to props.onExpandMap,
-                        R.drawable.ios_ic_phone to { safeLaunch(props.context, Intent(Intent.ACTION_DIAL)) },
-                        R.drawable.ios_ic_music to props.onMediaPlayPause,
-                        R.drawable.ios_ic_radio to props.onOpenRadio,
-                        R.drawable.cp_ic_apps to props.onOpenApps,
-                        R.drawable.ios_ic_settings to props.onOpenSettings
+                Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Default.Palette, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Text("الواجهات", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        // 4 Tall Frosted 3D Cards
+        Row(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Card 1: Map with glowing cyan route line
+            Surface(
+                color = Color(0xCC13222E),
+                shape = RoundedCornerShape(22.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                modifier = Modifier.weight(1f).fillMaxHeight().clickable { props.onExpandMap() }
+            ) {
+                Box(modifier = Modifier.fillMaxSize().padding(14.dp)) {
+                    Text("الخريطة", color = Color(0xFFE2E8F0), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.TopStart))
+                    Canvas(modifier = Modifier.fillMaxSize().padding(top = 28.dp)) {
+                        val w = size.width
+                        val h = size.height
+                        val p = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(w * 0.62f, h * 0.85f)
+                            lineTo(w * 0.22f, h * 0.42f)
+                            lineTo(w * 0.68f, h * 0.24f)
+                        }
+                        drawPath(p, color = cyan.copy(alpha = 0.26f), style = Stroke(width = 16f))
+                        drawPath(p, color = cyan, style = Stroke(width = 5f))
+                        drawCircle(Color(0xFF6366F1).copy(alpha = 0.35f), radius = 22f, center = Offset(w * 0.68f, h * 0.24f))
+                        drawCircle(Color(0xFFA78BFA), radius = 9f, center = Offset(w * 0.68f, h * 0.24f))
+                        drawCircle(cyan, radius = 9f, center = Offset(w * 0.62f, h * 0.85f))
+                    }
+                    Text(
+                        "اضغط للفتح",
+                        color = cyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.align(Alignment.BottomCenter)
                     )
-                    dockItems.forEach { (resId, action) ->
-                        Image(
-                            painter = painterResource(resId),
-                            contentDescription = null,
-                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).clickable { action() }
-                        )
+                }
+            }
+
+            // Card 2: Speed + Real 3D Sedan on Cyan Neon Lane
+            Surface(
+                color = Color(0xFF0D1A26),
+                shape = RoundedCornerShape(22.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, cyan.copy(alpha = 0.28f)),
+                modifier = Modifier.weight(1f).fillMaxHeight().clickable { props.onOpenCarLibrary() }
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Image(
+                        painter = painterResource(R.drawable.theme_neon_lane_car),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xCC0D1A26), Color.Transparent, Color(0x550D1A26)))))
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("السرعة", color = Color(0xFFE2E8F0), fontSize = 14.sp, modifier = Modifier.align(Alignment.Start).padding(start = 14.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Text("${props.speedKmh}", color = Color.White, fontSize = 48.sp, fontWeight = FontWeight.Black)
+                        Text("كم/س", color = cyan, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
-        }
-    }
-}
 
-@Composable
-fun LightStudioThemeScreen(props: MashiThemeProps) {
-    val clock = rememberNowClock()
-    val dirs = listOf("شمال", "شمال شرق", "شرق", "جنوب شرق", "جنوب", "جنوب غرب", "غرب", "شمال غرب")
-    val dirLabel = dirs[((props.currentBearing / 45f).roundToInt() % 8 + 8) % 8]
-    val audioMgr = remember { props.context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    val carTopRes = if (props.selectedCar == CarLibraryModel.NISSAN_SUNNY) R.drawable.theme_light_gt_top else props.selectedCar.topResId
-
-    Column(modifier = Modifier.fillMaxSize().background(Color(0xFFF5F6F8)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column {
-                Text(props.selectedCar.displayName, color = Color(0xFF111827), fontSize = 18.sp, fontWeight = FontWeight.Black)
-                Text("${props.currentBearing.roundToInt()}° $dirLabel", color = Color(0xFF6B7280), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-            Surface(color = Color.White, shape = RoundedCornerShape(999.dp)) {
-                Text(clock, color = Color(0xFF111827), fontSize = 15.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
-            }
-            Surface(color = Color.White, shape = RoundedCornerShape(999.dp)) {
-                Text(props.weatherText.ifBlank { "25° صافي" }, color = Color(0xFF111827), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
-            }
-        }
-
-        Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(modifier = Modifier.weight(1.05f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(color = Color.White, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                            Text("السرعة", color = Color(0xFF6B7280), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Text("${props.speedKmh}", color = Color(0xFF111827), fontSize = 36.sp, fontWeight = FontWeight.Black)
-                            Text("كم / س", color = Color(0xFF6B7280), fontSize = 10.sp)
-                        }
-                    }
-                    Surface(color = Color.White, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).fillMaxHeight().clickable { props.onExpandMap() }) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                            Text("الخرائط", color = Color(0xFF6B7280), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Icon(Icons.Default.Map, contentDescription = null, tint = Color(0xFF111827), modifier = Modifier.size(30.dp))
-                            Text("GPS شغال", color = Color(0xFF4B5563), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-                Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(color = Color.White, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("الصوت", color = Color(0xFF6B7280), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { audioMgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0) }) { Text("−", fontSize = 20.sp, color = Color(0xFF111827)) }
-                                TextButton(onClick = { audioMgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0) }) { Text("+", fontSize = 20.sp, color = Color(0xFF111827)) }
+            // Card 3: Radio with Glowing Cyan Waveform + Offline FM Trigger
+            Surface(
+                color = Color(0xCC13222E),
+                shape = RoundedCornerShape(22.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                modifier = Modifier.weight(1f).fillMaxHeight()
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(14.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("الراديو", color = Color(0xFFE2E8F0), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Start))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(112.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Brush.verticalGradient(listOf(Color(0xFF06B6D4), Color(0xFF0E7490))))
+                            .clickable { props.onOpenRadio() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 18.dp)) {
+                            val bars = 26
+                            val step = size.width / bars
+                            for (i in 0 until bars) {
+                                val amp = (0.28f + 0.68f * kotlin.math.abs(sin(wavePhase + i * 0.45f))).coerceIn(0.18f, 0.96f)
+                                val bh = size.height * amp
+                                drawLine(
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    start = Offset(i * step + step / 2f, (size.height - bh) / 2f),
+                                    end = Offset(i * step + step / 2f, (size.height + bh) / 2f),
+                                    strokeWidth = 3.2f
+                                )
                             }
                         }
                     }
-                    Surface(color = Color.White, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).fillMaxHeight().clickable { props.onOpenRadio() }) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                            Text("الراديو", color = Color(0xFF6B7280), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Text("100.6 FM", color = Color(0xFF111827), fontSize = 16.sp, fontWeight = FontWeight.Black)
-                            Text("مباشر", color = Color(0xFF4B5563), fontSize = 10.sp)
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("FM", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                        Text("100.6", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                        Text("MHz", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = props.onMediaPrev) { Icon(Icons.Default.SkipPrevious, null, tint = Color.White) }
+                        Box(
+                            modifier = Modifier.size(44.dp).clip(CircleShape).border(2.dp, Color.White, CircleShape).clickable { props.onOpenRadio() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Default.Radio, null, tint = cyan, modifier = Modifier.size(20.dp))
                         }
+                        IconButton(onClick = props.onMediaNext) { Icon(Icons.Default.SkipNext, null, tint = Color.White) }
                     }
                 }
             }
 
-            Column(modifier = Modifier.weight(0.9f).fillMaxHeight().clickable { props.onOpenCarLibrary() }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Image(painter = painterResource(carTopRes), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.weight(1f).padding(6.dp))
-                Text("${props.speedKmh} كم/س", color = Color(0xFF111827), fontSize = 22.sp, fontWeight = FontWeight.Black)
-                Surface(color = Color.White, shape = RoundedCornerShape(999.dp), modifier = Modifier.padding(top = 6.dp).clickable { props.onOpenCarLibrary() }) {
-                    Text("تغيير العربية", color = Color(0xFF111827), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp))
-                }
-            }
-
-            Column(modifier = Modifier.weight(0.95f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(color = Color.White, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("الاختصارات", color = Color(0xFF6B7280), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Row(modifier = Modifier.fillMaxWidth().clickable { props.onOpenApps() }, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("التطبيقات", color = Color(0xFF111827), fontWeight = FontWeight.Bold)
-                            Icon(Icons.Default.Apps, contentDescription = null, tint = Color(0xFF111827))
-                        }
-                        Row(modifier = Modifier.fillMaxWidth().clickable { props.onOpenThemes() }, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("الثيمات", color = Color(0xFF111827), fontWeight = FontWeight.Bold)
-                            Icon(Icons.Default.Palette, contentDescription = null, tint = Color(0xFF111827))
-                        }
-                        Row(modifier = Modifier.fillMaxWidth().clickable { props.onOpenSettings() }, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("الإعدادات", color = Color(0xFF111827), fontWeight = FontWeight.Bold)
-                            Icon(Icons.Default.Settings, contentDescription = null, tint = Color(0xFF111827))
-                        }
-                    }
-                }
-                Surface(color = Color(0xFF111827), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                    Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("يعمل الآن", color = Color(0xFF9CA3AF), fontSize = 10.sp)
-                            Text(props.mediaTitle.ifBlank { "موسيقى مشي" }, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(props.mediaArtist, color = Color(0xFFD1D5DB), fontSize = 11.sp, maxLines = 1)
-                        }
-                        IconButton(onClick = props.onMediaPlayPause) {
-                            Icon(if (props.mediaIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun SmartMapThemeScreen(props: MashiThemeProps) {
-    Column(modifier = Modifier.fillMaxSize().background(Color(0xFF0A101D))) {
-        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            Column(
-                modifier = Modifier.width(230.dp).fillMaxHeight().background(Color(0xFF0E1220)).padding(14.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.CenterHorizontally
+            // Card 4: Quick Apps 2x2 Grid
+            Surface(
+                color = Color(0xCC13222E),
+                shape = RoundedCornerShape(22.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                modifier = Modifier.weight(1f).fillMaxHeight()
             ) {
-                Box(
-                    modifier = Modifier.size(72.dp).clip(CircleShape)
-                        .background(Brush.radialGradient(listOf(Color(0xFFF472B6), Color(0xFF9333EA), Color(0xFFDB2777))))
-                        .clickable { props.onOpenApps() },
-                    contentAlignment = Alignment.Center
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(14.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(Icons.Default.Mic, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
-                }
-                Surface(color = Color(0xFF092329), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                    Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(props.mediaTitle.ifBlank { "الموسيقى" }, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(props.mediaArtist, color = Color(0xFF94A3B8), fontSize = 10.sp, maxLines = 1)
-                        }
-                        IconButton(onClick = props.onMediaPlayPause) {
-                            Icon(if (props.mediaIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null, tint = Color(0xFF2DD4BF))
-                        }
+                    Text("تطبيقات سريعة", color = Color(0xFFE2E8F0), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        NeonAppTile("الخرائط", Icons.Default.Navigation, Color(0xFF2563EB), props.onExpandMap)
+                        NeonAppTile("الموسيقى", Icons.Default.MusicNote, Color(0xFFEC4899), props.onMediaPlayPause)
                     }
-                }
-                Surface(color = Color(0xFF0E224A), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().clickable { props.onExpandMap() }) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text("السرعة الحالية", color = Color(0xFF93C5FD), fontSize = 10.sp)
-                        Text("${props.speedKmh} كم/س", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        NeonAppTile("الراديو", Icons.Default.Radio, Color(0xFFF59E0B), props.onOpenRadio)
+                        NeonAppTile("الإعدادات", Icons.Default.Settings, Color(0xFF64748B), props.onOpenSettings)
                     }
+                    Spacer(Modifier.height(4.dp))
                 }
             }
-
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                Real3DMapView(
-                    isNight = true,
-                    is3DView = props.is3DView,
-                    carLocation = props.currentLocation,
-                    carBearing = props.currentBearing,
-                    activeRouteGeoJson = props.activeRoute?.geoJson,
-                    selectedPin = props.selectedPin,
-                    carMarkerStyle = props.carMarkerStyle,
-                    carMarkerColor = props.carMarkerColor,
-                    onMapReady = props.onMapReady,
-                    onMapTap = props.onMapTap
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().height(54.dp).background(Color(0xFF060911)).padding(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = props.onOpenCarLibrary) { Icon(Icons.Default.DirectionsCar, null, tint = Color.White) }
-            IconButton(onClick = props.onMediaPlayPause) { Icon(Icons.Default.MusicNote, null, tint = Color.White) }
-            IconButton(onClick = props.onOpenApps) { Icon(Icons.Default.Apps, null, tint = Color.White) }
-            Surface(color = Color(0xFF0D232A), shape = RoundedCornerShape(999.dp)) {
-                Text("${props.weatherText.ifBlank { "22°" }}", color = Color(0xFF2DD4BF), fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
-            }
-            IconButton(onClick = props.onOpenThemes) { Icon(Icons.Default.Palette, null, tint = Color.White) }
-            IconButton(onClick = props.onOpenSettings) { Icon(Icons.Default.Settings, null, tint = Color.White) }
         }
     }
 }
 
 @Composable
-fun DarkStudioSideThemeScreen(props: MashiThemeProps) {
-    val red = Color(0xFFEF4444)
+private fun NeonAppTile(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { onClick() }) {
+        Box(
+            modifier = Modifier
+                .size(62.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Brush.verticalGradient(listOf(color, color.copy(alpha = 0.72f)))),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(30.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = Color(0xFFE2E8F0), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+// =========================================================================
+// #5 THEME: APEX 3D SPORT (Futuristic Supercar Cockpit with Amber Speed Arc)
+// =========================================================================
+@Composable
+fun Apex3DSportThemeScreen(props: MashiThemeProps) {
+    val amber = Color(0xFFF97316)
     val clock = rememberNowClock()
-    val sideOptions = listOf(
-        "Dark Teal SUV" to R.drawable.theme_ev_suv_side,
-        "Nissan Sunny" to R.drawable.theme_ev_sunny_side,
-        "BMW 3 Series" to R.drawable.theme_ev_bmw_side,
-        "Mercedes C200" to R.drawable.theme_ev_mercedes_side
-    )
-    var sideIdx by remember { mutableStateOf(0) }
     val dirs = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
     val dirCode = dirs[((props.currentBearing / 45f).roundToInt() % 8 + 8) % 8]
+    val speedFrac = (props.speedKmh / 180f).coerceIn(0f, 1f)
 
-    Column(modifier = Modifier.fillMaxSize().background(Color(0xFF101113)).padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(color = Color(0xFF17181B), shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f)) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Icon(Icons.Default.Schedule, null, tint = red, modifier = Modifier.size(18.dp))
-                    Text("الساعة", color = Color(0xFF9CA3AF), fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
-                    Text(clock, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black)
-                }
-            }
-            Surface(color = Color(0xFF17181B), shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f)) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Icon(Icons.Default.Speed, null, tint = red, modifier = Modifier.size(18.dp))
-                    Text("السرعة", color = Color(0xFF9CA3AF), fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
-                    Text("${props.speedKmh} كم/س", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black)
-                }
-            }
-            Surface(color = Color(0xFF17181B), shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).clickable { props.onMediaPlayPause() }) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Icon(Icons.Default.MusicNote, null, tint = red, modifier = Modifier.size(18.dp))
-                    Text("الموسيقى / الراديو", color = Color(0xFF9CA3AF), fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
-                    Text(props.mediaTitle.ifBlank { "تشغيل الصوت" }, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            Surface(color = Color(0xFF17181B), shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f)) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Icon(Icons.Default.Explore, null, tint = red, modifier = Modifier.size(18.dp))
-                    Text("البوصلة", color = Color(0xFF9CA3AF), fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
-                    Text("${props.currentBearing.roundToInt()}° $dirCode", color = red, fontSize = 20.sp, fontWeight = FontWeight.Black)
-                }
-            }
-        }
-
-        Box(modifier = Modifier.weight(1f).fillMaxWidth().clickable { sideIdx = (sideIdx + 1) % sideOptions.size }, contentAlignment = Alignment.Center) {
-            Image(
-                painter = painterResource(sideOptions[sideIdx].second),
-                contentDescription = sideOptions[sideIdx].first,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxHeight(0.88f).fillMaxWidth(0.78f)
+    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0B0F17))) {
+        // Full-bleed 3D Supercar Hero on Dark Reflective Studio Floor
+        Image(
+            painter = painterResource(R.drawable.theme_apex_supercar),
+            contentDescription = "Apex 3D Supercar",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        // Subtle vignette so left/right cards stay ultra legible
+        Box(
+            modifier = Modifier.fillMaxSize().background(
+                Brush.horizontalGradient(listOf(Color(0xBB070A11), Color(0x22070A11), Color(0xCC070A11)))
             )
-            Text(
-                "${sideOptions[sideIdx].first} • اضغط للتبديل",
-                color = Color(0xFF9CA3AF), fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
-            )
-        }
+        )
 
-        Row(
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = props.onOpenApps) { Icon(Icons.Default.Home, null, tint = Color.White) }
-            IconButton(onClick = props.onOpenThemes) { Icon(Icons.Default.Palette, null, tint = Color.White) }
-            IconButton(onClick = props.onExpandMap) { Icon(Icons.Default.LocationOn, null, tint = Color.White) }
-            IconButton(onClick = { sideIdx = (sideIdx + 1) % sideOptions.size }) { Icon(Icons.Default.DirectionsCar, null, tint = red) }
-            Text("M", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Black)
-            IconButton(onClick = { safeLaunch(props.context, Intent(Intent.ACTION_DIAL)) }) { Icon(Icons.Default.Phone, null, tint = Color.White) }
-            IconButton(onClick = props.onMediaPlayPause) { Icon(Icons.Default.MusicNote, null, tint = Color.White) }
-            IconButton(onClick = props.onOpenSettings) { Icon(Icons.Default.Settings, null, tint = Color.White) }
+        Row(modifier = Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // LEFT ICON RAIL
+            Column(
+                modifier = Modifier
+                    .width(56.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0x99101622))
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
+                    .padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(
+                    modifier = Modifier.size(36.dp).clip(CircleShape).background(amber),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("M", color = Color.White, fontWeight = FontWeight.Black, fontSize = 16.sp)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    IconButton(onClick = props.onExpandMap) { Icon(Icons.Default.Navigation, null, tint = amber) }
+                    IconButton(onClick = props.onOpenBluetooth) { Icon(Icons.Default.Bluetooth, null, tint = Color.White) }
+                    IconButton(onClick = props.onOpenRadio) { Icon(Icons.Default.Radio, null, tint = Color.White) }
+                    IconButton(onClick = props.onOpenApps) { Icon(Icons.Default.GridView, null, tint = Color.White) }
+                    IconButton(onClick = props.onOpenThemes) { Icon(Icons.Default.Palette, null, tint = Color.White) }
+                }
+                IconButton(onClick = props.onOpenSettings) { Icon(Icons.Default.Settings, null, tint = Color(0xFF94A3B8)) }
+            }
+
+            // LEFT FLOATING MINI 3D MAP CARD
+            Surface(
+                color = Color(0xB80E1420),
+                shape = RoundedCornerShape(20.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                modifier = Modifier.width(210.dp).fillMaxHeight(0.76f).clickable { props.onExpandMap() }
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Real3DMapView(
+                        isNight = true,
+                        is3DView = true,
+                        carLocation = props.currentLocation,
+                        carBearing = props.currentBearing,
+                        activeRouteGeoJson = props.activeRoute?.geoJson,
+                        selectedPin = props.selectedPin,
+                        carMarkerStyle = props.carMarkerStyle,
+                        carMarkerColor = props.carMarkerColor,
+                        onMapReady = props.onMapReady,
+                        onMapTap = props.onMapTap
+                    )
+                    Surface(
+                        color = Color(0xCC0A0F1A),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.align(Alignment.TopCenter).padding(10.dp)
+                    ) {
+                        Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Default.Navigation, null, tint = amber, modifier = Modifier.size(16.dp))
+                            Text(if (props.activeRoute != null) "المسار نشط" else "خريطة 3D", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Surface(
+                        color = Color(0xCC0A0F1A),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp)
+                    ) {
+                        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${String.format(Locale.US, "%.1f", props.tripDistanceKm)} كم", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            Text("اضغط للتكبير", color = amber, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            // CENTER: GLOWING CURVED AMBER SPEED ARC OVER THE 3D SUPERCAR
+            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                Column(
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("SPEED", color = Color(0xFF94A3B8), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 10.dp))
+                        Text("${props.speedKmh}", color = Color.White, fontSize = 60.sp, fontWeight = FontWeight.Black)
+                        Text("كم/س", color = amber, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 10.dp))
+                    }
+                    Canvas(modifier = Modifier.width(260.dp).height(40.dp)) {
+                        val segs = 22
+                        val activeSegs = (speedFrac * segs).roundToInt().coerceAtLeast(3)
+                        for (i in 0 until segs) {
+                            val t = i.toFloat() / (segs - 1)
+                            val x = 16f + t * (size.width - 32f)
+                            val archY = 8f + (t - 0.5f) * (t - 0.5f) * 64f
+                            val col = if (i < activeSegs) amber else Color.White.copy(alpha = 0.16f)
+                            drawLine(col, Offset(x, archY), Offset(x, archY + 18f), strokeWidth = 5.5f)
+                        }
+                    }
+                }
+                Surface(
+                    color = Color(0x88101622),
+                    shape = RoundedCornerShape(999.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, amber.copy(alpha = 0.45f)),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).clickable { props.onOpenCarLibrary() }
+                ) {
+                    Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.DirectionsCar, null, tint = amber, modifier = Modifier.size(15.dp))
+                        Text("تغيير العربية", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            // RIGHT COLUMN: UNIVERSAL COCKPIT KPI CARDS
+            Column(
+                modifier = Modifier.width(210.dp).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Curved mini amber dial (Clock + Weather)
+                Surface(
+                    color = Color(0xB80E1420),
+                    shape = RoundedCornerShape(20.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Canvas(modifier = Modifier.width(120.dp).height(62.dp)) {
+                            drawArc(
+                                color = Color.White.copy(alpha = 0.15f),
+                                startAngle = 180f,
+                                sweepAngle = 180f,
+                                useCenter = false,
+                                style = Stroke(width = 10f)
+                            )
+                            drawArc(
+                                color = amber,
+                                startAngle = 180f,
+                                sweepAngle = 180f * (0.25f + speedFrac * 0.75f),
+                                useCenter = false,
+                                style = Stroke(width = 10f)
+                            )
+                        }
+                        Text(clock, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
+                        Text(props.weatherText.ifBlank { "24° صافي" }, color = amber, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // Music / Radio Universal Card
+                Surface(
+                    color = Color(0xB80E1420),
+                    shape = RoundedCornerShape(20.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+                    modifier = Modifier.fillMaxWidth().clickable { props.onMediaPlayPause() }
+                ) {
+                    Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("الموسيقى / الراديو", color = Color(0xFF94A3B8), fontSize = 10.sp)
+                            Text(props.mediaTitle.ifBlank { "تشغيل الصوت" }, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Box(modifier = Modifier.size(36.dp).clip(CircleShape).background(amber), contentAlignment = Alignment.Center) {
+                            Icon(if (props.mediaIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+
+                // Compass & Trip Card
+                Surface(
+                    color = Color(0xB80E1420),
+                    shape = RoundedCornerShape(20.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.1f)),
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                ) {
+                    Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceEvenly) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("البوصلة", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                            Text("${props.currentBearing.roundToInt()}° $dirCode", color = amber, fontSize = 14.sp, fontWeight = FontWeight.Black)
+                        }
+                        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("المسافة", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                            Text("${String.format(Locale.US, "%.1f", props.tripDistanceKm)} كم", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("الاتصال", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                            Text(if (props.btConnected) "BT متصل" else "غير متصل", color = if (props.btConnected) Color(0xFF10B981) else Color(0xFF94A3B8), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
         }
     }
 }
