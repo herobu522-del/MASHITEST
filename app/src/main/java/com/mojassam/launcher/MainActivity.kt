@@ -510,6 +510,17 @@ fun CarLauncherScreen() {
     // Dialogs
     var showThemePicker by remember { mutableStateOf(false) }
     var showVipDialog by remember { mutableStateOf(false) }
+    var pendingUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val found = AppUpdater.checkForUpdate(context, prefs)
+            if (found != null) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    pendingUpdate = found
+                }
+            }
+        }
+    }
     var vipStatusTick by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         VipManager.ensureFirstLaunch(prefs)
@@ -1229,6 +1240,30 @@ fun CarLauncherScreen() {
                         }
                     },
                     onDismiss = { showVipDialog = false }
+                )
+            }
+            pendingUpdate?.let { upd ->
+                AppUpdateDialog(
+                    isEnglish = isEnglish,
+                    info = upd,
+                    onUpdateNow = {
+                        try {
+                            val i = Intent(Intent.ACTION_VIEW, Uri.parse(upd.apkUrl)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(i)
+                        } catch (_: Exception) {
+                            Toast.makeText(
+                                context,
+                                if (isEnglish) "Could not open update link" else "تعذر فتح رابط التحديث",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        if (!upd.forceUpdate) pendingUpdate = null
+                    },
+                    onDismiss = {
+                        if (!upd.forceUpdate) pendingUpdate = null
+                    }
                 )
             }
         }
@@ -5744,6 +5779,135 @@ fun VipPaywallDialog(
                         color = Color(0xFF94A3B8),
                         fontSize = 12.sp
                     )
+                }
+            }
+        }
+    }
+}
+
+
+data class AppUpdateInfo(
+    val versionCode: Int,
+    val versionName: String,
+    val apkUrl: String,
+    val changelog: String,
+    val forceUpdate: Boolean
+)
+
+object AppUpdater {
+    private const val VERSION_URL = "https://fragrant-sound-d0ca.omarhero446.workers.dev/api/version"
+    private const val KEY_LAST_CHECK = "app_update_last_check_ms"
+    private const val CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L // كل 6 ساعات
+
+    fun getCurrentVersionCode(context: Context): Int {
+        return try {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode.toInt()
+            else @Suppress("DEPRECATION") info.versionCode
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    fun checkForUpdate(context: Context, prefs: SharedPreferences, forceCheck: Boolean = false): AppUpdateInfo? {
+        return try {
+            val now = System.currentTimeMillis()
+            val last = prefs.getLong(KEY_LAST_CHECK, 0L)
+            if (!forceCheck && now - last < CHECK_INTERVAL_MS) return null
+            prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
+
+            val conn = (java.net.URL(VERSION_URL).openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 7000
+                readTimeout = 7000
+            }
+            if (conn.responseCode !in 200..299) return null
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val json = org.json.JSONObject(body)
+            if (!json.optBoolean("ok", false)) return null
+
+            val latestCode = json.optInt("latestVersionCode", 0)
+            val currentCode = getCurrentVersionCode(context)
+            val apkUrl = json.optString("apkUrl", "").trim()
+            if (latestCode <= currentCode || apkUrl.isBlank()) return null
+
+            AppUpdateInfo(
+                versionCode = latestCode,
+                versionName = json.optString("latestVersionName", "v$latestCode"),
+                apkUrl = apkUrl,
+                changelog = json.optString("changelog", "تحسينات عامة وإصلاحات في مشي."),
+                forceUpdate = json.optBoolean("forceUpdate", false)
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
+@Composable
+fun AppUpdateDialog(
+    isEnglish: Boolean,
+    info: AppUpdateInfo,
+    onUpdateNow: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = { if (!info.forceUpdate) onDismiss() }) {
+        Surface(
+            color = Color(0xFF0B1424),
+            shape = RoundedCornerShape(22.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF00D4B4).copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = if (isEnglish) "New Update Available!" else "تحديث جديد متاح!",
+                    color = Color(0xFF00D4B4),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Black
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = info.versionName,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = info.changelog,
+                    color = Color(0xFFCBD5E1),
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 19.sp
+                )
+                Spacer(Modifier.height(18.dp))
+                Button(
+                    onClick = onUpdateNow,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF00D4B4),
+                        contentColor = Color(0xFF04101A)
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) {
+                    Text(
+                        if (isEnglish) "Update Now" else "تحديث الآن",
+                        fontWeight = FontWeight.Black,
+                        fontSize = 15.sp
+                    )
+                }
+                if (!info.forceUpdate) {
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(onClick = onDismiss) {
+                        Text(
+                            if (isEnglish) "Later" else "لاحقاً",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             }
         }
