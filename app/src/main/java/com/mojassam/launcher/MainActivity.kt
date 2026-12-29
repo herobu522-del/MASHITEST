@@ -6110,7 +6110,7 @@ fun LivingSceneThemeScreen(props: MashiThemeProps, isDesert: Boolean) {
                 Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     val dockItems = listOf(
                         R.drawable.cp_ic_maps to props.onExpandMap,
-                        R.drawable.ios_ic_phone to { launchPkg(props.context, "com.android.dialer") },
+                        R.drawable.ios_ic_phone to { safeLaunch(props.context, Intent(Intent.ACTION_DIAL)) },
                         R.drawable.ios_ic_music to props.onMediaPlayPause,
                         R.drawable.ios_ic_radio to props.onOpenRadio,
                         R.drawable.cp_ic_apps to props.onOpenApps,
@@ -6135,12 +6135,12 @@ fun LightStudioThemeScreen(props: MashiThemeProps) {
     val dirs = listOf("شمال", "شمال شرق", "شرق", "جنوب شرق", "جنوب", "جنوب غرب", "غرب", "شمال غرب")
     val dirLabel = dirs[((props.currentBearing / 45f).roundToInt() % 8 + 8) % 8]
     val audioMgr = remember { props.context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
-    val carTopRes = if (props.selectedCar == CarLibraryModel.NISSAN_SUNNY) R.drawable.theme_light_gt_top else props.selectedCar.topRes
+    val carTopRes = if (props.selectedCar == CarLibraryModel.NISSAN_SUNNY) R.drawable.theme_light_gt_top else props.selectedCar.topResId
 
     Column(modifier = Modifier.fillMaxSize().background(Color(0xFFF5F6F8)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
-                Text(props.selectedCar.label, color = Color(0xFF111827), fontSize = 18.sp, fontWeight = FontWeight.Black)
+                Text(props.selectedCar.displayName, color = Color(0xFF111827), fontSize = 18.sp, fontWeight = FontWeight.Black)
                 Text("${props.currentBearing.roundToInt()}° $dirLabel", color = Color(0xFF6B7280), fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
             Surface(color = Color.White, shape = RoundedCornerShape(999.dp)) {
@@ -6274,7 +6274,7 @@ fun SmartMapThemeScreen(props: MashiThemeProps) {
                     is3DView = props.is3DView,
                     carLocation = props.currentLocation,
                     carBearing = props.currentBearing,
-                    activeRoute = props.activeRoute,
+                    activeRouteGeoJson = props.activeRoute?.geoJson,
                     selectedPin = props.selectedPin,
                     carMarkerStyle = props.carMarkerStyle,
                     carMarkerColor = props.carMarkerColor,
@@ -6371,7 +6371,7 @@ fun DarkStudioSideThemeScreen(props: MashiThemeProps) {
             IconButton(onClick = props.onExpandMap) { Icon(Icons.Default.LocationOn, null, tint = Color.White) }
             IconButton(onClick = { sideIdx = (sideIdx + 1) % sideOptions.size }) { Icon(Icons.Default.DirectionsCar, null, tint = red) }
             Text("M", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Black)
-            IconButton(onClick = { launchPkg(props.context, "com.android.dialer") }) { Icon(Icons.Default.Phone, null, tint = Color.White) }
+            IconButton(onClick = { safeLaunch(props.context, Intent(Intent.ACTION_DIAL)) }) { Icon(Icons.Default.Phone, null, tint = Color.White) }
             IconButton(onClick = props.onMediaPlayPause) { Icon(Icons.Default.MusicNote, null, tint = Color.White) }
             IconButton(onClick = props.onOpenSettings) { Icon(Icons.Default.Settings, null, tint = Color.White) }
         }
