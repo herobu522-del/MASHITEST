@@ -12,8 +12,8 @@ android {
         applicationId = "com.mojassam.launcher"
         minSdk = 24
         targetSdk = 35
-        versionCode = 27
-        versionName = "6.5.0"
+        versionCode = 30
+        versionName = "7.0.0"
 
         vectorDrawables {
             useSupportLibrary = true
