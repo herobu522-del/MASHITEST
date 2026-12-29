@@ -147,7 +147,12 @@ enum class LauncherSkin(
     MOJASSAM_3D("ماشي 3D", "خريطة مجسمة + أيقونات زجاجية", Color(0xFF2563EB), Color(0xFFE2E8F0), Color(0xFFCBD5E1), false, true),
     COLOR_SPLIT("سبليت ألوان", "كروت عمودية عريضة وسهلة اللمس", Color(0xFFEC4899), Color(0xFF0A0F2E), Color(0xFF1E1B4B), true, false),
     HMI_NIGHT("شاشة ليلية", "عداد دائري + خريطة ليلية هادية", Color(0xFF10B981), Color(0xFF090E1A), Color(0xFF111827), true, false),
-    PRO_DARK("مودرن داكن", "تصميم فخم وبسيط بعمودين", Color(0xFF3B82F6), Color(0xFF10141E), Color(0xFF1C2230), true, false)
+    PRO_DARK("مودرن داكن", "تصميم فخم وبسيط بعمودين", Color(0xFF3B82F6), Color(0xFF10141E), Color(0xFF1C2230), true, false),
+    LAKE_BRIDGE("بحيرة الجسر", "بحيرة وجسر متزامنة مع الجو والوقت", Color(0xFF00D4B4), Color(0xFF1F2D3D), Color(0xFF0B1424), true, false),
+    DESERT_DUNES("الصحراء والمغامرة", "كثبان واقعية برمال متحركة وبوصلة", Color(0xFFF5C280), Color(0xFF8C532D), Color(0xFF1E1612), true, false),
+    LIGHT_STUDIO("الأبيض الفخم", "استوديو فاتح وكروت شاملة لكل السيارات", Color(0xFF111827), Color(0xFFF5F6F8), Color(0xFFE5E7EB), false, false),
+    SMART_MAP("الخريطة الذكية", "خريطة 3D ليلية + مساعد صوتي دائري", Color(0xFF38BDF8), Color(0xFF0A101D), Color(0xFF060911), true, true),
+    DARK_STUDIO("الاستوديو الداكن", "عرض جانبي باللون الأحمر والأبيض", Color(0xFFEF4444), Color(0xFF101113), Color(0xFF17181B), true, false)
 }
 
 enum class IconTheme(val label: String) {
@@ -1318,6 +1323,11 @@ fun CarLauncherScreen() {
             LauncherSkin.COLOR_SPLIT -> ColorSplitThemeScreen(commonProps)
             LauncherSkin.HMI_NIGHT -> HmiNightThemeScreen(commonProps)
             LauncherSkin.PRO_DARK -> ProDarkThemeScreen(commonProps)
+            LauncherSkin.LAKE_BRIDGE -> LivingSceneThemeScreen(commonProps, isDesert = false)
+            LauncherSkin.DESERT_DUNES -> LivingSceneThemeScreen(commonProps, isDesert = true)
+            LauncherSkin.LIGHT_STUDIO -> LightStudioThemeScreen(commonProps)
+            LauncherSkin.SMART_MAP -> SmartMapThemeScreen(commonProps)
+            LauncherSkin.DARK_STUDIO -> DarkStudioSideThemeScreen(commonProps)
             else -> CarPlayThemeScreen(commonProps)
         }
         showThemeCommonDialogs()
@@ -5910,6 +5920,460 @@ fun AppUpdateDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+
+// =====================================================================
+//  MASHI v6.4.0 — 5 NEW THEMES
+//  1) بحيرة الجسر (Living Weather/Time Lake & Bridge)
+//  2) الصحراء والمغامرة (Photorealistic Dunes + Drifting Sand)
+//  3) الأبيض الفخم (Light Minimal Studio + Universal Widgets)
+//  4) الخريطة الذكية (Real 3D Dark Map + AI Voice Orb)
+//  5) الاستوديو الداكن (Side Profile Cars + Red/White KPIs)
+// =====================================================================
+
+@Composable
+private fun TransparentAnalogClock(
+    modifier: Modifier = Modifier,
+    accent: Color = Color(0xFF00D4B4)
+) {
+    val cal = remember { java.util.Calendar.getInstance() }
+    var h by remember { mutableStateOf(cal.get(java.util.Calendar.HOUR)) }
+    var m by remember { mutableStateOf(cal.get(java.util.Calendar.MINUTE)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = java.util.Calendar.getInstance()
+            h = now.get(java.util.Calendar.HOUR)
+            m = now.get(java.util.Calendar.MINUTE)
+            kotlinx.coroutines.delay(15_000L)
+        }
+    }
+    val hAngle = (h % 12) * 30f + m * 0.5f
+    val mAngle = m * 6f
+    Canvas(modifier = modifier) {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val r = size.minDimension / 2f - 4f
+        drawCircle(color = Color.White.copy(alpha = 0.10f), radius = r, center = Offset(cx, cy))
+        drawCircle(color = Color.White.copy(alpha = 0.72f), radius = r, center = Offset(cx, cy), style = Stroke(width = 3f))
+        for (i in 0 until 60) {
+            val ang = Math.toRadians((i * 6 - 90).toDouble())
+            val major = i % 5 == 0
+            val r1 = if (major) r - 14f else r - 7f
+            drawLine(
+                color = Color.White.copy(alpha = if (major) 0.92f else 0.45f),
+                start = Offset(cx + (cos(ang) * r1).toFloat(), cy + (sin(ang) * r1).toFloat()),
+                end = Offset(cx + (cos(ang) * (r - 2f)).toFloat(), cy + (sin(ang) * (r - 2f)).toFloat()),
+                strokeWidth = if (major) 3f else 1.4f
+            )
+        }
+        val hRad = Math.toRadians((hAngle - 90f).toDouble())
+        drawLine(Color.White, Offset(cx, cy), Offset(cx + (cos(hRad) * r * 0.5f).toFloat(), cy + (sin(hRad) * r * 0.5f).toFloat()), strokeWidth = 5f)
+        val mRad = Math.toRadians((mAngle - 90f).toDouble())
+        drawLine(Color.White, Offset(cx, cy), Offset(cx + (cos(mRad) * r * 0.72f).toFloat(), cy + (sin(mRad) * r * 0.72f).toFloat()), strokeWidth = 3.2f)
+        drawCircle(accent, radius = 6f, center = Offset(cx, cy))
+    }
+}
+
+@Composable
+private fun MashiDynamicIsland(
+    title: String,
+    artist: String,
+    isPlaying: Boolean,
+    accent: Color,
+    onToggle: () -> Unit
+) {
+    Surface(
+        onClick = onToggle,
+        color = Color(0xEA05070C),
+        shape = RoundedCornerShape(999.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(26.dp).clip(CircleShape).background(accent),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = Color(0xFF04101A),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Column(modifier = Modifier.widthIn(max = 170.dp)) {
+                Text(title.ifBlank { "موسيقى مشي" }, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (artist.isNotBlank()) Text(artist, color = Color.White.copy(alpha = 0.65f), fontSize = 9.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+fun LivingSceneThemeScreen(props: MashiThemeProps, isDesert: Boolean) {
+    val accent = if (isDesert) Color(0xFFF5C280) else Color(0xFF00D4B4)
+    val bgRes = if (isDesert) R.drawable.theme_desert_dunes else R.drawable.theme_lake_bridge
+    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    val nightDim = if (!isDesert && (hour >= 19 || hour < 5)) 0.56f else if (!isDesert && (hour >= 17 || hour < 7)) 0.25f else 0.16f
+    val dateLabel = remember { SimpleDateFormat("EEEE • d MMM", Locale("ar")).format(Date()) }
+    val dirs = listOf("شمال", "شمال شرق", "شرق", "جنوب شرق", "جنوب", "جنوب غرب", "غرب", "شمال غرب")
+    val dirLabel = dirs[((props.currentBearing / 45f).roundToInt() % 8 + 8) % 8]
+    val inf = rememberInfiniteTransition(label = "sceneAnim")
+    val drift by inf.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing)), label = "drift"
+    )
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Image(painter = painterResource(bgRes), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF040A14).copy(alpha = nightDim)))
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            if (isDesert) {
+                for (i in 0 until 26) {
+                    val x = ((drift + i * 0.043f) % 1f) * size.width
+                    val y = size.height * (0.35f + (i % 7) * 0.09f)
+                    drawCircle(Color(0xFFFDE6B0).copy(alpha = 0.26f), radius = 2.5f + (i % 3), center = Offset(x, y))
+                }
+            } else {
+                for (i in 0 until 10) {
+                    val y = size.height * (0.62f + i * 0.035f)
+                    val x = ((drift * 0.8f + i * 0.13f) % 1f) * size.width
+                    drawLine(Color.White.copy(alpha = 0.14f), Offset(x, y), Offset(x + 48f, y), strokeWidth = 1.6f)
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Surface(color = Color(0x700A1220), shape = RoundedCornerShape(999.dp)) {
+                    Text(
+                        if (isDesert) "🏜️ الصحراء والمغامرة" else "${props.weatherText.ifBlank { "بحيرة الجسر" }}",
+                        color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
+                }
+                MashiDynamicIsland(
+                    title = props.mediaTitle,
+                    artist = props.mediaArtist,
+                    isPlaying = props.mediaIsPlaying,
+                    accent = accent,
+                    onToggle = props.onMediaPlayPause
+                )
+                Spacer(Modifier.width(90.dp))
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    color = if (isDesert) Color(0x42180F09) else Color(0x3808101E),
+                    shape = RoundedCornerShape(18.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = 0.42f))
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("السرعة", color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("${props.speedKmh}", color = Color.White, fontSize = 48.sp, fontWeight = FontWeight.Black)
+                        Text("كم/س • ${String.format(Locale.US, "%.1f", props.tripDistanceKm)} كم", color = Color.White.copy(alpha = 0.82f), fontSize = 11.sp)
+                    }
+                }
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Surface(color = Color(0x6608101E), shape = CircleShape, border = androidx.compose.foundation.BorderStroke(2.dp, accent.copy(alpha = 0.65f)), modifier = Modifier.size(112.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Navigation, contentDescription = null, tint = accent, modifier = Modifier.size(44.dp).graphicsLayer { rotationZ = -props.currentBearing })
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text("${props.currentBearing.roundToInt()}° $dirLabel", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    TransparentAnalogClock(modifier = Modifier.size(112.dp), accent = accent)
+                    Spacer(Modifier.height(6.dp))
+                    Text(dateLabel, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Surface(
+                color = Color(0x7A08101E),
+                shape = RoundedCornerShape(22.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            ) {
+                Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val dockItems = listOf(
+                        R.drawable.cp_ic_maps to props.onExpandMap,
+                        R.drawable.ios_ic_phone to { launchPkg(props.context, "com.android.dialer") },
+                        R.drawable.ios_ic_music to props.onMediaPlayPause,
+                        R.drawable.ios_ic_radio to props.onOpenRadio,
+                        R.drawable.cp_ic_apps to props.onOpenApps,
+                        R.drawable.ios_ic_settings to props.onOpenSettings
+                    )
+                    dockItems.forEach { (resId, action) ->
+                        Image(
+                            painter = painterResource(resId),
+                            contentDescription = null,
+                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).clickable { action() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LightStudioThemeScreen(props: MashiThemeProps) {
+    val clock = rememberNowClock()
+    val dirs = listOf("شمال", "شمال شرق", "شرق", "جنوب شرق", "جنوب", "جنوب غرب", "غرب", "شمال غرب")
+    val dirLabel = dirs[((props.currentBearing / 45f).roundToInt() % 8 + 8) % 8]
+    val audioMgr = remember { props.context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val carTopRes = if (props.selectedCar == CarLibraryModel.NISSAN_SUNNY) R.drawable.theme_light_gt_top else props.selectedCar.topRes
+
+    Column(modifier = Modifier.fillMaxSize().background(Color(0xFFF5F6F8)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column {
+                Text(props.selectedCar.label, color = Color(0xFF111827), fontSize = 18.sp, fontWeight = FontWeight.Black)
+                Text("${props.currentBearing.roundToInt()}° $dirLabel", color = Color(0xFF6B7280), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Surface(color = Color.White, shape = RoundedCornerShape(999.dp)) {
+                Text(clock, color = Color(0xFF111827), fontSize = 15.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
+            }
+            Surface(color = Color.White, shape = RoundedCornerShape(999.dp)) {
+                Text(props.weatherText.ifBlank { "25° صافي" }, color = Color(0xFF111827), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.weight(1.05f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(color = Color.White, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                            Text("السرعة", color = Color(0xFF6B7280), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("${props.speedKmh}", color = Color(0xFF111827), fontSize = 36.sp, fontWeight = FontWeight.Black)
+                            Text("كم / س", color = Color(0xFF6B7280), fontSize = 10.sp)
+                        }
+                    }
+                    Surface(color = Color.White, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).fillMaxHeight().clickable { props.onExpandMap() }) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                            Text("الخرائط", color = Color(0xFF6B7280), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.Map, contentDescription = null, tint = Color(0xFF111827), modifier = Modifier.size(30.dp))
+                            Text("GPS شغال", color = Color(0xFF4B5563), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(color = Color.White, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("الصوت", color = Color(0xFF6B7280), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = { audioMgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0) }) { Text("−", fontSize = 20.sp, color = Color(0xFF111827)) }
+                                TextButton(onClick = { audioMgr.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0) }) { Text("+", fontSize = 20.sp, color = Color(0xFF111827)) }
+                            }
+                        }
+                    }
+                    Surface(color = Color.White, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).fillMaxHeight().clickable { props.onOpenRadio() }) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                            Text("الراديو", color = Color(0xFF6B7280), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("100.6 FM", color = Color(0xFF111827), fontSize = 16.sp, fontWeight = FontWeight.Black)
+                            Text("مباشر", color = Color(0xFF4B5563), fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+
+            Column(modifier = Modifier.weight(0.9f).fillMaxHeight().clickable { props.onOpenCarLibrary() }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Image(painter = painterResource(carTopRes), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.weight(1f).padding(6.dp))
+                Text("${props.speedKmh} كم/س", color = Color(0xFF111827), fontSize = 22.sp, fontWeight = FontWeight.Black)
+                Surface(color = Color.White, shape = RoundedCornerShape(999.dp), modifier = Modifier.padding(top = 6.dp).clickable { props.onOpenCarLibrary() }) {
+                    Text("تغيير العربية", color = Color(0xFF111827), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp))
+                }
+            }
+
+            Column(modifier = Modifier.weight(0.95f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(color = Color.White, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("الاختصارات", color = Color(0xFF6B7280), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Row(modifier = Modifier.fillMaxWidth().clickable { props.onOpenApps() }, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("التطبيقات", color = Color(0xFF111827), fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.Apps, contentDescription = null, tint = Color(0xFF111827))
+                        }
+                        Row(modifier = Modifier.fillMaxWidth().clickable { props.onOpenThemes() }, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("الثيمات", color = Color(0xFF111827), fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.Palette, contentDescription = null, tint = Color(0xFF111827))
+                        }
+                        Row(modifier = Modifier.fillMaxWidth().clickable { props.onOpenSettings() }, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("الإعدادات", color = Color(0xFF111827), fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.Settings, contentDescription = null, tint = Color(0xFF111827))
+                        }
+                    }
+                }
+                Surface(color = Color(0xFF111827), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("يعمل الآن", color = Color(0xFF9CA3AF), fontSize = 10.sp)
+                            Text(props.mediaTitle.ifBlank { "موسيقى مشي" }, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(props.mediaArtist, color = Color(0xFFD1D5DB), fontSize = 11.sp, maxLines = 1)
+                        }
+                        IconButton(onClick = props.onMediaPlayPause) {
+                            Icon(if (props.mediaIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SmartMapThemeScreen(props: MashiThemeProps) {
+    Column(modifier = Modifier.fillMaxSize().background(Color(0xFF0A101D))) {
+        Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Column(
+                modifier = Modifier.width(230.dp).fillMaxHeight().background(Color(0xFF0E1220)).padding(14.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier.size(72.dp).clip(CircleShape)
+                        .background(Brush.radialGradient(listOf(Color(0xFFF472B6), Color(0xFF9333EA), Color(0xFFDB2777))))
+                        .clickable { props.onOpenApps() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Mic, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
+                }
+                Surface(color = Color(0xFF092329), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(props.mediaTitle.ifBlank { "الموسيقى" }, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(props.mediaArtist, color = Color(0xFF94A3B8), fontSize = 10.sp, maxLines = 1)
+                        }
+                        IconButton(onClick = props.onMediaPlayPause) {
+                            Icon(if (props.mediaIsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null, tint = Color(0xFF2DD4BF))
+                        }
+                    }
+                }
+                Surface(color = Color(0xFF0E224A), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().clickable { props.onExpandMap() }) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text("السرعة الحالية", color = Color(0xFF93C5FD), fontSize = 10.sp)
+                        Text("${props.speedKmh} كم/س", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                    }
+                }
+            }
+
+            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                Real3DMapView(
+                    isNight = true,
+                    is3DView = props.is3DView,
+                    carLocation = props.currentLocation,
+                    carBearing = props.currentBearing,
+                    activeRoute = props.activeRoute,
+                    selectedPin = props.selectedPin,
+                    carMarkerStyle = props.carMarkerStyle,
+                    carMarkerColor = props.carMarkerColor,
+                    onMapReady = props.onMapReady,
+                    onMapTap = props.onMapTap
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().height(54.dp).background(Color(0xFF060911)).padding(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = props.onOpenCarLibrary) { Icon(Icons.Default.DirectionsCar, null, tint = Color.White) }
+            IconButton(onClick = props.onMediaPlayPause) { Icon(Icons.Default.MusicNote, null, tint = Color.White) }
+            IconButton(onClick = props.onOpenApps) { Icon(Icons.Default.Apps, null, tint = Color.White) }
+            Surface(color = Color(0xFF0D232A), shape = RoundedCornerShape(999.dp)) {
+                Text("${props.weatherText.ifBlank { "22°" }}", color = Color(0xFF2DD4BF), fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
+            }
+            IconButton(onClick = props.onOpenThemes) { Icon(Icons.Default.Palette, null, tint = Color.White) }
+            IconButton(onClick = props.onOpenSettings) { Icon(Icons.Default.Settings, null, tint = Color.White) }
+        }
+    }
+}
+
+@Composable
+fun DarkStudioSideThemeScreen(props: MashiThemeProps) {
+    val red = Color(0xFFEF4444)
+    val clock = rememberNowClock()
+    val sideOptions = listOf(
+        "Dark Teal SUV" to R.drawable.theme_ev_suv_side,
+        "Nissan Sunny" to R.drawable.theme_ev_sunny_side,
+        "BMW 3 Series" to R.drawable.theme_ev_bmw_side,
+        "Mercedes C200" to R.drawable.theme_ev_mercedes_side
+    )
+    var sideIdx by remember { mutableStateOf(0) }
+    val dirs = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+    val dirCode = dirs[((props.currentBearing / 45f).roundToInt() % 8 + 8) % 8]
+
+    Column(modifier = Modifier.fillMaxSize().background(Color(0xFF101113)).padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(color = Color(0xFF17181B), shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Icon(Icons.Default.Schedule, null, tint = red, modifier = Modifier.size(18.dp))
+                    Text("الساعة", color = Color(0xFF9CA3AF), fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+                    Text(clock, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                }
+            }
+            Surface(color = Color(0xFF17181B), shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Icon(Icons.Default.Speed, null, tint = red, modifier = Modifier.size(18.dp))
+                    Text("السرعة", color = Color(0xFF9CA3AF), fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+                    Text("${props.speedKmh} كم/س", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                }
+            }
+            Surface(color = Color(0xFF17181B), shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).clickable { props.onMediaPlayPause() }) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Icon(Icons.Default.MusicNote, null, tint = red, modifier = Modifier.size(18.dp))
+                    Text("الموسيقى / الراديو", color = Color(0xFF9CA3AF), fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+                    Text(props.mediaTitle.ifBlank { "تشغيل الصوت" }, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Surface(color = Color(0xFF17181B), shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Icon(Icons.Default.Explore, null, tint = red, modifier = Modifier.size(18.dp))
+                    Text("البوصلة", color = Color(0xFF9CA3AF), fontSize = 10.sp, modifier = Modifier.padding(top = 6.dp))
+                    Text("${props.currentBearing.roundToInt()}° $dirCode", color = red, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                }
+            }
+        }
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth().clickable { sideIdx = (sideIdx + 1) % sideOptions.size }, contentAlignment = Alignment.Center) {
+            Image(
+                painter = painterResource(sideOptions[sideIdx].second),
+                contentDescription = sideOptions[sideIdx].first,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxHeight(0.88f).fillMaxWidth(0.78f)
+            )
+            Text(
+                "${sideOptions[sideIdx].first} • اضغط للتبديل",
+                color = Color(0xFF9CA3AF), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = props.onOpenApps) { Icon(Icons.Default.Home, null, tint = Color.White) }
+            IconButton(onClick = props.onOpenThemes) { Icon(Icons.Default.Palette, null, tint = Color.White) }
+            IconButton(onClick = props.onExpandMap) { Icon(Icons.Default.LocationOn, null, tint = Color.White) }
+            IconButton(onClick = { sideIdx = (sideIdx + 1) % sideOptions.size }) { Icon(Icons.Default.DirectionsCar, null, tint = red) }
+            Text("M", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Black)
+            IconButton(onClick = { launchPkg(props.context, "com.android.dialer") }) { Icon(Icons.Default.Phone, null, tint = Color.White) }
+            IconButton(onClick = props.onMediaPlayPause) { Icon(Icons.Default.MusicNote, null, tint = Color.White) }
+            IconButton(onClick = props.onOpenSettings) { Icon(Icons.Default.Settings, null, tint = Color.White) }
         }
     }
 }
